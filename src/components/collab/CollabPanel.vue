@@ -41,7 +41,11 @@ const typeLabel: Record<string, string> = {
             <div class="meta">{{ u.online ? '在线编辑中' : '已离线' }}</div>
           </div>
         </div>
-        <div v-if="!collab.connected" class="hint">点击顶部「加入协同」模拟多人实时编辑</div>
+        <div v-if="!collab.connected" class="hint">加入房间后会模拟多位同事同时编辑。</div>
+        <div class="row">
+          <button v-if="!collab.connected" class="btn btn-primary btn-sm" @click="collab.connect()">加入协同</button>
+          <button v-else class="btn btn-ghost btn-sm" @click="collab.disconnect()">离开房间</button>
+        </div>
       </div>
 
       <div class="feed-title">操作流 / 变更追溯</div>
@@ -145,5 +149,10 @@ const typeLabel: Record<string, string> = {
   font-size: 11px;
   color: var(--text-dim);
   padding: 8px 0;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 </style>

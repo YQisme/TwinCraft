@@ -168,7 +168,7 @@ const bindHint = '{{Temperature}}'
           <option v-for="cam in scene.cameras" :key="cam.id" :value="cam.id">{{ cam.name }}</option>
         </select>
       </div>
-      <div class="later">天气 / 全局照光高级项 / 分享配置 / 音频 / 适配终端 · 后续模块</div>
+      <div class="later">天气系统、全局照光曲线、终端适配仍可继续扩展。粒子 / 音视频 / GIS / 发布已在左侧与顶部菜单。</div>
       <div class="toggles">
         <label><input v-model="scene.gridVisible" type="checkbox" />网格</label>
         <label><input v-model="scene.axesVisible" type="checkbox" />坐标轴</label>

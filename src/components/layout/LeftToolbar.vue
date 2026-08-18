@@ -14,6 +14,8 @@ const glyphs: Record<string, string> = {
   ui2d: '▣',
   events: '⚡',
   animation: '▶',
+  particles: '✺',
+  media: '▶︎',
 }
 </script>
 

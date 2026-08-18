@@ -284,3 +284,45 @@ export function stampNodeId(obj: THREE.Object3D, id: string) {
     }
   })
 }
+
+export function attachLod(root: THREE.Object3D) {
+  if (root.userData.hasLod) return
+  const lod0 = new THREE.Group()
+  lod0.userData.lodLevel = 0
+  const kids = [...root.children]
+  for (const child of kids) lod0.add(child)
+
+  const box = new THREE.Box3().setFromObject(lod0)
+  const size = box.isEmpty()
+    ? new THREE.Vector3(1, 1, 1)
+    : box.getSize(new THREE.Vector3())
+  const center = box.isEmpty()
+    ? new THREE.Vector3(0, 0.5, 0)
+    : box.getCenter(new THREE.Vector3())
+
+  const lod1 = new THREE.Mesh(
+    new THREE.BoxGeometry(Math.max(0.25, size.x), Math.max(0.25, size.y), Math.max(0.25, size.z)),
+    new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.25, roughness: 0.75 }),
+  )
+  lod1.position.copy(center)
+  lod1.userData.lodLevel = 1
+  lod1.userData.lodProxy = true
+  lod1.userData.tint = true
+  lod1.visible = false
+
+  const lod2 = new THREE.Mesh(
+    new THREE.BoxGeometry(
+      Math.max(0.18, size.x * 0.85),
+      Math.max(0.12, size.y * 0.45),
+      Math.max(0.18, size.z * 0.85),
+    ),
+    new THREE.MeshBasicMaterial({ color: 0x334155 }),
+  )
+  lod2.position.set(center.x, Math.max(0.1, center.y * 0.45), center.z)
+  lod2.userData.lodLevel = 2
+  lod2.userData.lodProxy = true
+  lod2.visible = false
+
+  root.add(lod0, lod1, lod2)
+  root.userData.hasLod = true
+}

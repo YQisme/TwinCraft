@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useSceneStore } from '@/stores/scene'
+import { useAdvancedStore } from '@/stores/advanced'
 import type { SkyboxPreset } from '@/types'
 
 const scene = useSceneStore()
+const adv = useAdvancedStore()
 
 const presets: Array<{ id: SkyboxPreset; name: string }> = [
   { id: 'none', name: '关闭' },
@@ -15,7 +17,7 @@ const presets: Array<{ id: SkyboxPreset; name: string }> = [
 
 <template>
   <div class="lib">
-    <p class="hint">第一阶段特效：天空盒、雾、Bloom、环境光。细节在右侧场景参数中调节。</p>
+    <p class="hint">天空盒、雾、Bloom、描边、暗角、抗锯齿。粒子与视频在左侧对应工具中添加。</p>
 
     <div class="field">
       <label>天空盒</label>
@@ -48,6 +50,23 @@ const presets: Array<{ id: SkyboxPreset; name: string }> = [
       />
       Bloom 辉光
     </label>
+    <label class="check">
+      <input type="checkbox" :checked="adv.state.post.outline" @change="adv.patchPost({ outline: !adv.state.post.outline })" />
+      物体描边 Outline
+    </label>
+    <label class="check">
+      <input type="checkbox" :checked="adv.state.post.vignette" @change="adv.patchPost({ vignette: !adv.state.post.vignette })" />
+      暗角 Vignette
+    </label>
+    <label class="check">
+      <input type="checkbox" :checked="adv.state.post.fxaa" @change="adv.patchPost({ fxaa: !adv.state.post.fxaa })" />
+      FXAA 抗锯齿
+    </label>
+    <label class="check">
+      <input type="checkbox" :checked="adv.state.post.shadows" @change="adv.patchPost({ shadows: !adv.state.post.shadows })" />
+      阴影
+    </label>
+    <button class="btn btn-ghost btn-sm" @click="adv.showTimeline = true">显示时间轴（摄像机环绕）</button>
 
     <div class="field">
       <label>环境光强度 {{ scene.settings.ambientIntensity.toFixed(2) }}</label>

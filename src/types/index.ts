@@ -17,6 +17,20 @@ export type AssetKind = 'model' | 'texture' | 'material' | 'hdr' | 'audio' | 'vi
 
 export type SkyboxPreset = 'none' | 'color' | 'studio' | 'dusk' | 'industrial'
 
+export type Phase2Menu =
+  | 'script'
+  | 'globals'
+  | 'api'
+  | 'sim'
+  | 'iot'
+  | 'lod'
+  | 'tiles'
+  | 'gis'
+  | 'perf'
+  | 'access'
+  | 'collab'
+  | 'publish'
+
 export type LeftTool =
   | 'models'
   | 'assets'
@@ -27,8 +41,8 @@ export type LeftTool =
   | 'ui2d'
   | 'events'
   | 'animation'
-
-export type Phase2Menu = 'script' | 'globals' | 'api' | 'sim' | 'iot' | 'lod' | 'tiles'
+  | 'particles'
+  | 'media'
 
 export interface Vec3 {
   x: number
@@ -125,9 +139,11 @@ export interface ProjectFile {
   assets: AssetItem[]
   assetData?: Record<string, string>
   twin?: import('./twin').TwinProject
+  advanced?: import('./advanced').AdvancedProject
 }
 
 export * from './twin'
+export * from './advanced'
 
 export interface ImportResult {
   id: string

@@ -45,6 +45,8 @@ export const LEFT_TOOLS: Array<{
   { id: 'ui2d', label: '2D组件', phase: 1 },
   { id: 'events', label: '事件', phase: 1 },
   { id: 'animation', label: '动画', phase: 1 },
+  { id: 'particles', label: '粒子', phase: 1 },
+  { id: 'media', label: '音视频', phase: 1 },
 ]
 
 export const UI_KINDS: Array<{ kind: import('@/types').UiKind; name: string; desc: string }> = [
@@ -97,15 +99,55 @@ export const PHASE2_MENUS: Array<{
     id: 'lod',
     label: 'LOD',
     title: 'LOD 分级',
-    summary: '第三阶段：按相机距离切换高精度 / 低精度模型，适合大型工厂与园区。',
+    summary: '按相机距离切换高精度 / 中精度 / 低精度：近处 LOD0，20–100m LOD1，更远 LOD2。',
   },
   {
     id: 'tiles',
     label: '3DTiles',
     title: '3D Tiles',
-    summary: '第三阶段：按视野流式加载海量建筑与设备，适合城市 / GIS 大场景。',
+    summary: '相机看到哪里就加载哪里的建筑瓦片，离开视野即卸载，适合园区 / 城市级场景。',
   },
 ]
+
+export const ADVANCED_MENUS: Array<{
+  id: Phase2Menu
+  label: string
+  title: string
+  summary: string
+}> = [
+  {
+    id: 'gis',
+    label: 'GIS',
+    title: 'GIS 坐标',
+    summary: '设置场景原点经纬度，把局部坐标换算成地理坐标，便于园区落图。',
+  },
+  {
+    id: 'perf',
+    label: '性能',
+    title: '性能面板',
+    summary: 'FPS、DrawCall、三角面、LOD 分布与已加载瓦片，用于大场景优化。',
+  },
+  {
+    id: 'access',
+    label: '权限',
+    title: '权限',
+    summary: '管理员 / 编辑者 / 只读预览。只读角色无法进入编辑模式。',
+  },
+  {
+    id: 'collab',
+    label: '协作',
+    title: '多人协作',
+    summary: '房间协同、在线用户与操作流（演示）。',
+  },
+  {
+    id: 'publish',
+    label: '发布',
+    title: '发布',
+    summary: '生成只读分享链接，配置公开、允许复制与水印。',
+  },
+]
+
+export const ALL_MENUS = [...PHASE2_MENUS, ...ADVANCED_MENUS]
 
 export const PHASE2_TOOL_COPY: Record<string, { title: string; summary: string }> = {
   ui2d: {
@@ -118,6 +160,14 @@ export const PHASE2_TOOL_COPY: Record<string, { title: string; summary: string }
   },
   animation: {
     title: '动画',
-    summary: '第二阶段先做位置 / 旋转 / 缩放 / 透明度动画，例如风机绕 Y 轴旋转。',
+    summary: '位置 / 旋转 / 缩放 / 透明度动画，例如风机绕 Y 轴旋转。',
+  },
+  particles: {
+    title: '粒子',
+    summary: '烟雾、火花、雪、火焰，叠加在设备或园区上空。',
+  },
+  media: {
+    title: '音视频',
+    summary: '视频平面（监控屏）与环境音频，可填 URL 或使用程序化画面。',
   },
 }

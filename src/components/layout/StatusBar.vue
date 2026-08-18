@@ -2,10 +2,12 @@
 import { computed } from 'vue'
 import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
+import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 const scene = useSceneStore()
 const twin = useTwinStore()
+const advanced = useAdvancedStore()
 const workspace = useWorkspaceStore()
 
 const statusText = computed(() => {
@@ -15,6 +17,8 @@ const statusText = computed(() => {
     `变量 ${twin.variables.length}`,
     `事件 ${twin.events.length}`,
     twin.running ? 'DataAdapter ON' : 'DataAdapter OFF',
+    advanced.lod.enabled ? 'LOD ON' : 'LOD OFF',
+    advanced.tiles.enabled ? `瓦片 ${advanced.stats.tilesLoaded}/${advanced.stats.tilesTotal}` : 'Tiles OFF',
   ].join('  ·  ')
 })
 </script>
@@ -22,7 +26,7 @@ const statusText = computed(() => {
 <template>
   <footer class="statusbar">
     <span>{{ statusText }}</span>
-    <span class="right">{{ workspace.isPreview ? '点击设备触发事件' : 'W/E/R 变换 · 顶部打开全局变量 / 模拟数据' }}</span>
+    <span class="right">{{ workspace.isPreview ? '点击设备触发事件' : 'W/E/R 变换 · 文件可加载园区大场景' }}</span>
   </footer>
 </template>
 

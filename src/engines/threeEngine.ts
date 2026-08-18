@@ -5,11 +5,17 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import type { SceneNode, SceneSettings, TransformMode, Vec3 } from '@/types'
+import type { AdvancedProject, PerfSnapshot } from '@/types/advanced'
 import { getModelBuffer } from '@/services/modelCache'
 import { parseModelBuffer } from '@/services/import'
+import { AdvancedLayer } from './advancedLayer'
 import {
   applyStandardMaterial,
+  attachLod,
   createCameraObject,
   createEquipmentObject,
   createGroupObject,
@@ -18,6 +24,31 @@ import {
   createPrimitiveObject,
   stampNodeId,
 } from './objectFactory'
+
+const VignetteShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    darkness: { value: 0.85 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float darkness;
+    varying vec2 vUv;
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      float d = distance(vUv, vec2(0.5));
+      color.rgb *= smoothstep(0.95, 0.35, d * darkness);
+      gl_FragColor = color;
+    }
+  `,
+}
 
 export type ThreeEngineCallbacks = {
   onSelect?: (id: string | null) => void
@@ -50,9 +81,22 @@ export class ThreeEngine {
   private wantAxes = true
   private composer: EffectComposer
   private bloomPass: UnrealBloomPass
+  private outlinePass: OutlinePass
+  private vignettePass: ShaderPass
+  private fxaaPass: ShaderPass
   private bloomEnabled = false
+  private postActive = false
   private activeCameraId: string | null = null
   private loadingIds = new Set<string>()
+  readonly advancedLayer: AdvancedLayer
+  private lodCfg = { enabled: false, d0: 20, d1: 100 }
+  private tilesCfg: AdvancedProject['tiles'] | null = null
+  private physicsOn = false
+  private gravity = 9.8
+  private velY = new Map<string, number>()
+  private lastT = performance.now()
+  private fps = 60
+  private lodCounts = { lod0: 0, lod1: 0, lod2: 0 }
 
   constructor(container: HTMLElement, callbacks: ThreeEngineCallbacks = {}) {
     this.callbacks = callbacks
@@ -119,12 +163,27 @@ export class ThreeEngine {
       })
     })
     this.scene.add(this.transform.getHelper())
+    this.advancedLayer = new AdvancedLayer(this.scene)
 
     this.composer = new EffectComposer(this.renderer)
     this.composer.addPass(new RenderPass(this.scene, this.orbitCamera))
+    this.outlinePass = new OutlinePass(new THREE.Vector2(w, h), this.scene, this.orbitCamera)
+    this.outlinePass.edgeStrength = 3
+    this.outlinePass.edgeGlow = 0.2
+    this.outlinePass.visibleEdgeColor.set('#38bdf8')
+    this.outlinePass.hiddenEdgeColor.set('#082f49')
+    this.outlinePass.enabled = true
+    this.composer.addPass(this.outlinePass)
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.55, 0.4, 0.85)
     this.bloomPass.enabled = false
     this.composer.addPass(this.bloomPass)
+    this.vignettePass = new ShaderPass(VignetteShader)
+    this.vignettePass.enabled = false
+    this.composer.addPass(this.vignettePass)
+    this.fxaaPass = new ShaderPass(FXAAShader)
+    this.fxaaPass.enabled = false
+    this.fxaaPass.material.uniforms['resolution'].value.set(1 / w, 1 / h)
+    this.composer.addPass(this.fxaaPass)
     this.composer.addPass(new OutputPass())
 
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown)
@@ -190,9 +249,20 @@ export class ThreeEngine {
   private loop = () => {
     if (this.disposed) return
     this.animId = requestAnimationFrame(this.loop)
+    const now = performance.now()
+    const dt = Math.min(0.05, (now - this.lastT) / 1000)
+    this.lastT = now
+    this.fps = this.fps * 0.9 + (1 / Math.max(0.001, dt)) * 0.1
     this.orbit.update()
     const cam = this.renderCamera
-    if (this.bloomEnabled) {
+    this.applyLod(cam)
+    if (this.tilesCfg?.enabled) this.advancedLayer.syncTiles(this.tilesCfg, cam)
+    this.advancedLayer.tickParticles(dt)
+    if (this.physicsOn && !this.editEnabled) this.tickPhysics(dt)
+    this.outlinePass.renderCamera = cam
+    if (this.transform.object) this.outlinePass.selectedObjects = [this.transform.object]
+    else this.outlinePass.selectedObjects = []
+    if (this.postActive) {
       const pass = this.composer.passes[0] as RenderPass
       pass.camera = cam
       this.composer.render()
@@ -207,6 +277,8 @@ export class ThreeEngine {
     this.renderer.setSize(w, h)
     this.composer.setSize(w, h)
     this.bloomPass.setSize(w, h)
+    this.outlinePass.setSize(w, h)
+    this.fxaaPass.material.uniforms['resolution'].value.set(1 / w, 1 / h)
   }
 
   setHelpers(grid: boolean, axes: boolean) {
@@ -260,8 +332,76 @@ export class ThreeEngine {
     this.bloomPass.strength = settings.bloomStrength
     this.bloomPass.radius = settings.bloomRadius
     this.bloomPass.threshold = settings.bloomThreshold
+    this.postActive = this.bloomEnabled || this.vignettePass.enabled || this.outlinePass.enabled || this.fxaaPass.enabled
 
     this.rebuildSky(settings)
+  }
+
+  applyAdvanced(adv: AdvancedProject) {
+    this.lodCfg = { ...adv.lod }
+    this.tilesCfg = { ...adv.tiles }
+    this.physicsOn = adv.physics.enabled
+    this.gravity = adv.physics.gravity
+    if (!this.physicsOn) this.velY.clear()
+    this.vignettePass.enabled = adv.post.vignette
+    this.outlinePass.enabled = adv.post.outline
+    this.fxaaPass.enabled = adv.post.fxaa
+    this.renderer.shadowMap.enabled = adv.post.shadows
+    this.postActive =
+      this.bloomEnabled || adv.post.vignette || adv.post.outline || adv.post.fxaa
+    const cam = this.renderCamera
+    this.advancedLayer.syncTiles(adv.tiles, cam)
+    this.advancedLayer.syncParticles(adv.particles)
+    this.advancedLayer.syncMedia(adv.media)
+  }
+
+  getStats(): PerfSnapshot {
+    const info = this.renderer.info
+    return {
+      fps: Math.round(this.fps),
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      lod0: this.lodCounts.lod0,
+      lod1: this.lodCounts.lod1,
+      lod2: this.lodCounts.lod2,
+      tilesLoaded: this.advancedLayer.tilesLoaded,
+      tilesTotal: this.advancedLayer.tilesTotal,
+    }
+  }
+
+  private applyLod(cam: THREE.Camera) {
+    const camPos = new THREE.Vector3()
+    cam.getWorldPosition(camPos)
+    this.lodCounts = { lod0: 0, lod1: 0, lod2: 0 }
+    for (const obj of this.meshMap.values()) {
+      if (!obj.userData.hasLod) continue
+      const wp = obj.getWorldPosition(new THREE.Vector3())
+      const d = camPos.distanceTo(wp)
+      const level = !this.lodCfg.enabled ? 0 : d < this.lodCfg.d0 ? 0 : d < this.lodCfg.d1 ? 1 : 2
+      if (level === 0) this.lodCounts.lod0 += 1
+      else if (level === 1) this.lodCounts.lod1 += 1
+      else this.lodCounts.lod2 += 1
+      for (const child of obj.children) {
+        if (child.userData.lodLevel == null) continue
+        child.visible = child.userData.lodLevel === level
+      }
+    }
+  }
+
+  private tickPhysics(dt: number) {
+    for (const [id, obj] of this.meshMap) {
+      if (!obj.userData.hasLod) continue
+      let v = this.velY.get(id) ?? 0
+      v -= this.gravity * dt
+      obj.position.y += v * dt
+      if (obj.position.y < 0) {
+        obj.position.y = 0
+        v *= -0.28
+      }
+      this.velY.set(id, v)
+    }
   }
 
   private rebuildSky(settings: SceneSettings) {
@@ -366,6 +506,19 @@ export class ThreeEngine {
     this.orbit.update()
   }
 
+  cinematicOrbit(t01: number, radius = 36) {
+    const t = ((t01 % 1) + 1) % 1
+    const ang = t * Math.PI * 2
+    const target = new THREE.Vector3(0, 1.4, -12)
+    this.orbit.target.copy(target)
+    this.orbitCamera.position.set(
+      target.x + Math.cos(ang) * radius,
+      12 + Math.sin(ang * 2) * 5,
+      target.z + Math.sin(ang) * radius,
+    )
+    this.orbit.update()
+  }
+
   alignEditorToCamera(id: string) {
     const obj = this.meshMap.get(id)
     if (!obj) return
@@ -397,7 +550,12 @@ export class ThreeEngine {
       }
 
       obj.visible = node.visible
-      obj.position.set(node.position.x, node.position.y, node.position.z)
+      if (this.physicsOn && !this.editEnabled && this.velY.has(node.id)) {
+        obj.position.x = node.position.x
+        obj.position.z = node.position.z
+      } else {
+        obj.position.set(node.position.x, node.position.y, node.position.z)
+      }
       obj.rotation.set(
         THREE.MathUtils.degToRad(node.rotation.x),
         THREE.MathUtils.degToRad(node.rotation.y),
@@ -451,7 +609,7 @@ export class ThreeEngine {
         const mesh = child as THREE.Mesh
         if (!mesh.isMesh) return
         if (mesh.userData.helper) return
-        if (node.type === 'model' && !mesh.userData.tint) return
+        if (node.type === 'model' && !mesh.userData.tint && !mesh.userData.lodProxy) return
         const mat = mesh.material as THREE.MeshStandardMaterial
         if (mat?.isMeshStandardMaterial) applyStandardMaterial(mat, node.material)
       })
@@ -501,6 +659,7 @@ export class ThreeEngine {
       obj = createPlaceholderModel(node)
     }
     stampNodeId(obj, node.id)
+    if (node.type === 'primitive' || node.type === 'model') attachLod(obj)
     return obj
   }
 
@@ -523,6 +682,8 @@ export class ThreeEngine {
       stampNodeId(group, node.id)
       group.userData.modelLoaded = node.assetId
       group.userData.placeholder = false
+      group.userData.hasLod = false
+      attachLod(group)
     } catch (err) {
       console.warn('模型解析失败', err)
     } finally {
@@ -546,6 +707,7 @@ export class ThreeEngine {
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown)
     this.renderer.domElement.removeEventListener('dblclick', this.onDblClick)
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove)
+    this.advancedLayer.dispose()
     this.transform.dispose()
     this.orbit.dispose()
     this.composer.dispose()

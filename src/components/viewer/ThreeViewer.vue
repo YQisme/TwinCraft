@@ -5,6 +5,7 @@ import { ThreeEngine } from '@/engines/threeEngine'
 import { registerViewer } from '@/engines/viewerBridge'
 import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
+import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
@@ -12,6 +13,7 @@ import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
 const container = ref<HTMLElement | null>(null)
 const scene = useSceneStore()
 const twin = useTwinStore()
+const advanced = useAdvancedStore()
 const workspace = useWorkspaceStore()
 const { nodes, selectedId, transformMode, gridVisible, axesVisible, settings } = storeToRefs(scene)
 const { isEdit } = storeToRefs(workspace)
@@ -19,6 +21,7 @@ const { isEdit } = storeToRefs(workspace)
 let engine: ThreeEngine | null = null
 let ro: ResizeObserver | null = null
 let lastHover: string | null = null
+let statsTimer = 0
 
 onMounted(() => {
   if (!container.value) return
@@ -45,7 +48,13 @@ onMounted(() => {
   engine.setEditEnabled(isEdit.value)
   engine.applySettings(settings.value)
   engine.syncNodes(nodes.value, isEdit.value ? selectedId.value : null)
+  engine.applyAdvanced(advanced.state)
   registerViewer(engine)
+
+  statsTimer = window.setInterval(() => {
+    if (!engine) return
+    advanced.stats = engine.getStats()
+  }, 400)
 
   ro = new ResizeObserver(() => {
     if (!container.value || !engine) return
@@ -55,6 +64,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.clearInterval(statsTimer)
   ro?.disconnect()
   registerViewer(null)
   engine?.dispose()
@@ -77,6 +87,12 @@ watch(isEdit, (edit) => {
   if (!edit) scene.select(null)
   lastHover = null
 })
+
+watch(
+  () => advanced.state,
+  (s) => engine?.applyAdvanced(s),
+  { deep: true },
+)
 
 function onContextMenu(e: Event) {
   e.preventDefault()

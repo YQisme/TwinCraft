@@ -8,11 +8,13 @@ import SceneHierarchy from '@/components/editor/SceneHierarchy.vue'
 import PropertyPanel from '@/components/editor/PropertyPanel.vue'
 import LibraryPanel from '@/components/library/LibraryPanel.vue'
 import TwinDrawer from '@/components/twin/TwinDrawer.vue'
+import TimelineBar from '@/components/twin/TimelineBar.vue'
 import HudLayer from '@/components/overlay/HudLayer.vue'
 import ShareDialog from '@/components/preview/ShareDialog.vue'
 import ExportMenu from '@/components/preview/ExportMenu.vue'
 import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
+import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { persistCurrentProject, restoreLastProject } from '@/services/project'
 import { getViewer } from '@/engines/viewerBridge'
@@ -20,6 +22,7 @@ import { startTwinRuntime, stopTwinRuntime } from '@/runtime/twinRuntime'
 
 const scene = useSceneStore()
 const twin = useTwinStore()
+const advanced = useAdvancedStore()
 const workspace = useWorkspaceStore()
 
 let saveTimer = 0
@@ -31,6 +34,16 @@ watch(
     saveTimer = window.setTimeout(() => {
       void persistCurrentProject()
     }, 1200)
+  },
+)
+
+watch(
+  () => advanced.state.role,
+  (role) => {
+    if (role === 'viewer') {
+      workspace.readOnly = true
+      if (workspace.mode !== 'preview') workspace.setMode('preview')
+    }
   },
 )
 
@@ -72,9 +85,14 @@ function onKey(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
-  workspace.readOnly = false
   const restored = await restoreLastProject()
   if (!restored && !Object.keys(scene.nodes).length) scene.seedDefault()
+  if (advanced.state.role === 'viewer') {
+    workspace.readOnly = true
+    workspace.setMode('preview')
+  } else {
+    workspace.readOnly = false
+  }
   window.addEventListener('keydown', onKey)
 })
 
@@ -98,6 +116,13 @@ onUnmounted(() => {
       <section class="viewport">
         <ThreeViewer />
         <HudLayer />
+        <TimelineBar />
+        <div v-if="advanced.showPerf" class="perf">
+          {{ advanced.stats.fps }} FPS · {{ advanced.stats.calls }} calls · LOD
+          {{ advanced.stats.lod0 }}/{{ advanced.stats.lod1 }}/{{ advanced.stats.lod2 }}
+          · tiles {{ advanced.stats.tilesLoaded }}/{{ advanced.stats.tilesTotal }}
+        </div>
+        <div v-if="advanced.state.publish.watermark" class="watermark">{{ advanced.state.publish.title || scene.settings.name }}</div>
         <div class="badge">
           {{
             workspace.isPreview
@@ -231,6 +256,30 @@ onUnmounted(() => {
   border: 1px solid var(--border);
   font-size: 11px;
   pointer-events: none;
+}
+.perf {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 8;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(7, 11, 20, 0.72);
+  border: 1px solid var(--border);
+  color: var(--primary);
+  pointer-events: none;
+}
+.watermark {
+  position: absolute;
+  right: 18px;
+  bottom: 48px;
+  z-index: 6;
+  font-size: 18px;
+  letter-spacing: 0.2em;
+  color: rgba(148, 163, 184, 0.35);
+  pointer-events: none;
+  transform: rotate(-12deg);
 }
 .toast {
   position: fixed;

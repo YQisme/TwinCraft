@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { PHASE2_MENUS } from '@/data/catalog'
+import { ADVANCED_MENUS, PHASE2_MENUS } from '@/data/catalog'
 import { useEditorStore } from '@/stores/editor'
 import { useSceneStore } from '@/stores/scene'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useAdvancedStore } from '@/stores/advanced'
 import {
   exportCurrentProject,
   importProjectFile,
+  loadCampusDemo,
   loadDemoFactory,
   loadEmptyScene,
   newProject,
@@ -17,7 +19,9 @@ import type { AppMode } from '@/types'
 const scene = useSceneStore()
 const workspace = useWorkspaceStore()
 const editor = useEditorStore()
+const advanced = useAdvancedStore()
 const fileOpen = ref(false)
+const advancedOpen = ref(false)
 const openInput = ref<HTMLInputElement | null>(null)
 
 const modes: { id: AppMode; label: string }[] = [
@@ -26,8 +30,8 @@ const modes: { id: AppMode; label: string }[] = [
 ]
 
 function switchMode(mode: AppMode) {
-  if (workspace.readOnly && mode === 'edit') {
-    workspace.showToast('分享预览为只读，无法进入编辑')
+  if ((workspace.readOnly || advanced.state.role === 'viewer') && mode === 'edit') {
+    workspace.showToast('当前为只读，无法进入编辑')
     return
   }
   workspace.setMode(mode)
@@ -87,6 +91,7 @@ async function goFullscreen() {
         <button @click="exportCurrentProject(); fileOpen = false">导出 JSON</button>
         <button @click="loadEmptyScene(); fileOpen = false">空场景（相机+平行光）</button>
         <button @click="loadDemoFactory(); fileOpen = false">加载演示工厂</button>
+        <button @click="loadCampusDemo(); fileOpen = false">加载园区大场景</button>
       </div>
       <input ref="openInput" type="file" accept=".json" hidden @change="onOpenFile" />
     </div>
@@ -96,11 +101,24 @@ async function goFullscreen() {
         v-for="m in PHASE2_MENUS"
         :key="m.id"
         class="menu-btn"
-        :class="{ dim: m.id === 'lod' || m.id === 'tiles', on: editor.phase2Open === m.id }"
+        :class="{ on: editor.phase2Open === m.id }"
         @click="editor.openPhase2(m.id)"
       >
         {{ m.label }}
       </button>
+      <div class="file">
+        <button class="menu-btn" :class="{ on: advancedOpen }" @click="advancedOpen = !advancedOpen">高级</button>
+        <div v-if="advancedOpen" class="dropdown" @mouseleave="advancedOpen = false">
+          <button
+            v-for="m in ADVANCED_MENUS"
+            :key="m.id"
+            :class="{ on: editor.phase2Open === m.id }"
+            @click="editor.openPhase2(m.id); advancedOpen = false"
+          >
+            {{ m.label }}
+          </button>
+        </div>
+      </div>
     </nav>
 
     <div class="mode-switch">
@@ -109,7 +127,7 @@ async function goFullscreen() {
         :key="m.id"
         class="seg"
         :class="{ active: workspace.mode === m.id }"
-        :disabled="workspace.readOnly && m.id === 'edit'"
+        :disabled="(workspace.readOnly || advanced.state.role === 'viewer') && m.id === 'edit'"
         @click="switchMode(m.id)"
       >
         {{ m.label }}
@@ -177,7 +195,7 @@ async function goFullscreen() {
   position: absolute;
   top: 34px;
   left: 0;
-  min-width: 180px;
+  min-width: 210px;
   background: var(--bg-3);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -195,6 +213,9 @@ async function goFullscreen() {
 }
 .dropdown button:hover {
   background: rgba(56, 189, 248, 0.12);
+}
+.dropdown button.on {
+  color: var(--primary);
 }
 .phase2 {
   display: flex;

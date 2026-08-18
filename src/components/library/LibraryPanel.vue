@@ -9,6 +9,8 @@ import EffectPanel from './EffectPanel.vue'
 import Ui2dPanel from './Ui2dPanel.vue'
 import EventPanel from './EventPanel.vue'
 import AnimationPanel from './AnimationPanel.vue'
+import ParticlePanel from './ParticlePanel.vue'
+import MediaPanel from './MediaPanel.vue'
 
 const editor = useEditorStore()
 </script>
@@ -28,6 +30,8 @@ const editor = useEditorStore()
       <Ui2dPanel v-else-if="editor.leftTool === 'ui2d'" />
       <EventPanel v-else-if="editor.leftTool === 'events'" />
       <AnimationPanel v-else-if="editor.leftTool === 'animation'" />
+      <ParticlePanel v-else-if="editor.leftTool === 'particles'" />
+      <MediaPanel v-else-if="editor.leftTool === 'media'" />
     </div>
   </div>
 </template>
