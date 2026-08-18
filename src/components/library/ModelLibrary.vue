@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive } from 'vue'
+import { onMounted, reactive, watch } from 'vue'
 import { MODEL_LIBRARY } from '@/data/catalog'
 import { persistCurrentProject } from '@/services/project'
-import { thumbnailFromAsset, thumbnailFromLibraryId } from '@/services/thumbnail'
+import { hydrateAssetThumbnails, thumbnailFromLibraryId } from '@/services/thumbnail'
 import { useAssetStore } from '@/stores/assets'
 import { useSceneStore } from '@/stores/scene'
 
@@ -39,21 +39,35 @@ function onDragFavorite(id: string, e: DragEvent) {
   e.dataTransfer!.effectAllowed = 'copy'
 }
 
-onMounted(async () => {
-  for (const item of MODEL_LIBRARY) {
-    try {
-      builtinThumbs[item.id] = await thumbnailFromLibraryId(item.id)
-    } catch {
-      /* keep color fallback */
+function fillFavoriteThumbs() {
+  const missing = assets.favorites.filter((item) => !item.thumbnail)
+  if (!missing.length) return
+  void hydrateAssetThumbnails(missing, (id, url) => {
+    assets.setThumbnail(id, url)
+  })
+}
+
+watch(
+  () =>
+    assets.favorites
+      .filter((item) => !item.thumbnail)
+      .map((item) => item.id)
+      .join(','),
+  () => fillFavoriteThumbs(),
+  { immediate: true },
+)
+
+onMounted(() => {
+  const loadBuiltinThumbs = async () => {
+    for (const item of MODEL_LIBRARY) {
+      try {
+        builtinThumbs[item.id] = await thumbnailFromLibraryId(item.id)
+      } catch {
+        /* keep color fallback */
+      }
     }
   }
-  let changed = false
-  for (const item of assets.favorites) {
-    if (item.thumbnail) continue
-    const url = await thumbnailFromAsset(item.id, item.format)
-    if (url && assets.setThumbnail(item.id, url)) changed = true
-  }
-  if (changed) await persistCurrentProject()
+  window.setTimeout(() => void loadBuiltinThumbs(), 0)
 })
 </script>
 

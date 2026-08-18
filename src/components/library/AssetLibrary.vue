@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { SUPPORTED_FORMATS, importLocalFile } from '@/services/import'
 import { persistCurrentProject } from '@/services/project'
-import { thumbnailFromAsset } from '@/services/thumbnail'
+import { hydrateAssetThumbnails, rememberAssetThumbnail } from '@/services/thumbnail'
 import { useAssetStore } from '@/stores/assets'
 import { useSceneStore } from '@/stores/scene'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -43,6 +43,7 @@ async function handleFiles(files: FileList | File[], replaceAssetId?: string) {
         size: result.fileSize,
         thumbnail: result.thumbnail,
       })
+      if (result.thumbnail) void rememberAssetThumbnail(replaceAssetId, result.thumbnail)
       workspace.showToast('模型文件已更新')
     } else {
       for (const file of list) {
@@ -130,18 +131,24 @@ function onDragStart(id: string, e: DragEvent) {
 }
 
 async function fillMissingThumbnails() {
-  let changed = false
-  for (const item of assets.models) {
-    if (item.thumbnail) continue
-    const url = await thumbnailFromAsset(item.id, item.format)
-    if (url && assets.setThumbnail(item.id, url)) changed = true
-  }
-  if (changed) await persistCurrentProject()
+  const missing = assets.models.filter((item) => !item.thumbnail)
+  if (!missing.length) return
+  await hydrateAssetThumbnails(missing, (id, url) => {
+    assets.setThumbnail(id, url)
+  })
 }
 
-onMounted(() => {
-  void fillMissingThumbnails()
-})
+watch(
+  () =>
+    assets.models
+      .filter((item) => !item.thumbnail)
+      .map((item) => item.id)
+      .join(','),
+  () => {
+    void fillMissingThumbnails()
+  },
+  { immediate: true },
+)
 
 const kinds = [
   { kind: 'model', label: '模型', ready: true },

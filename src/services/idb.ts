@@ -1,6 +1,7 @@
 const DB_NAME = 'digital-twin-editor'
 const STORE = 'assets'
-const VERSION = 1
+const THUMB_STORE = 'thumbnails'
+const VERSION = 2
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -8,6 +9,7 @@ function openDB(): Promise<IDBDatabase> {
     req.onupgradeneeded = () => {
       const db = req.result
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
+      if (!db.objectStoreNames.contains(THUMB_STORE)) db.createObjectStore(THUMB_STORE)
     }
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
@@ -68,6 +70,40 @@ export async function idbDelete(id: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
     tx.objectStore(STORE).delete(id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  db.close()
+}
+
+export async function idbPutThumb(id: string, dataUrl: string): Promise<void> {
+  const db = await openDB()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(THUMB_STORE, 'readwrite')
+    tx.objectStore(THUMB_STORE).put(dataUrl, id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  db.close()
+}
+
+export async function idbGetThumb(id: string): Promise<string | undefined> {
+  const db = await openDB()
+  const data = await new Promise<unknown>((resolve, reject) => {
+    const tx = db.transaction(THUMB_STORE, 'readonly')
+    const req = tx.objectStore(THUMB_STORE).get(id)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  db.close()
+  return typeof data === 'string' && data.startsWith('data:') ? data : undefined
+}
+
+export async function idbDeleteThumb(id: string): Promise<void> {
+  const db = await openDB()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(THUMB_STORE, 'readwrite')
+    tx.objectStore(THUMB_STORE).delete(id)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })

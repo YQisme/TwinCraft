@@ -1,5 +1,5 @@
 import type { AssetItem, ProjectFile, SceneSnapshot } from '@/types'
-import { idbDelete, idbGet, idbListIds, idbPut } from './idb'
+import { idbDelete, idbDeleteThumb, idbGet, idbListIds, idbPut } from './idb'
 import { cloneBuffer, deleteModelBuffer, getModelBuffer, setModelBuffer } from './modelCache'
 import { deleteRemoteAsset, downloadAsset, listRemoteAssets, uploadAsset } from './api'
 
@@ -96,6 +96,7 @@ export async function restoreAssetBinary(id: string): Promise<ArrayBuffer | unde
 export async function removeAssetBinary(id: string) {
   deleteModelBuffer(id)
   await idbDelete(id)
+  await idbDeleteThumb(id)
   await deleteRemoteAsset(id)
 }
 

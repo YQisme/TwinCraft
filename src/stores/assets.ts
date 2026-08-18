@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { v4 as uuid } from 'uuid'
 import type { AssetItem, AssetKind } from '@/types'
 import { removeAssetBinary, syncFavoriteIds } from '@/services/persistence'
+import { forgetAssetThumbnail } from '@/services/thumbnail'
 import { useSceneStore } from '@/stores/scene'
 
 export const useAssetStore = defineStore('assets', () => {
@@ -65,6 +66,7 @@ export const useAssetStore = defineStore('assets', () => {
   function removeAsset(id: string) {
     items.value = items.value.filter((a) => a.id !== id)
     void removeAssetBinary(id)
+    void forgetAssetThumbnail(id)
     syncFavoriteIds(items.value)
     touch()
   }

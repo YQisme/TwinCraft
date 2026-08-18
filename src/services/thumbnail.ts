@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createEquipmentObject } from '@/engines/objectFactory'
 import { parseModelBuffer } from '@/services/import'
+import { idbDeleteThumb, idbGetThumb, idbPutThumb } from '@/services/idb'
 import { restoreAssetBinary } from '@/services/persistence'
 import { defaultMaterial } from '@/stores/scene'
 import type { ImportFormat, SceneNode } from '@/types'
@@ -8,8 +9,18 @@ import { MODEL_LIBRARY } from '@/data/catalog'
 
 const SIZE = 160
 const builtinCache = new Map<string, string>()
+const thumbMemory = new Map<string, string>()
+const inflight = new Map<string, Promise<string | undefined>>()
 
 let renderer: THREE.WebGLRenderer | null = null
+let renderLock: Promise<unknown> = Promise.resolve()
+
+function attachPreviewCanvas(canvas: HTMLCanvasElement) {
+  canvas.setAttribute('aria-hidden', 'true')
+  canvas.style.cssText =
+    'position:fixed;left:0;top:0;width:160px;height:160px;opacity:0;pointer-events:none;z-index:-1;'
+  document.body.appendChild(canvas)
+}
 
 function getRenderer() {
   if (renderer) return renderer
@@ -25,7 +36,12 @@ function getRenderer() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.05
   renderer.setClearColor(0x0b1220, 1)
+  attachPreviewCanvas(renderer.domElement)
   return renderer
+}
+
+function nextFrame() {
+  return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 }
 
 function disposePreview(root: THREE.Object3D) {
@@ -38,7 +54,7 @@ function disposePreview(root: THREE.Object3D) {
   })
 }
 
-export async function renderThumbnail(object: THREE.Object3D, size = SIZE): Promise<string> {
+async function renderThumbnailNow(object: THREE.Object3D, size = SIZE): Promise<string> {
   const gl = getRenderer()
   gl.setSize(size, size, false)
 
@@ -60,10 +76,21 @@ export async function renderThumbnail(object: THREE.Object3D, size = SIZE): Prom
   camera.updateProjectionMatrix()
 
   gl.render(scene, camera)
+  gl.getContext().flush()
+  await nextFrame()
   const url = gl.domElement.toDataURL('image/jpeg', 0.84)
   scene.remove(object)
   gl.render(new THREE.Scene(), camera)
   return url
+}
+
+export async function renderThumbnail(object: THREE.Object3D, size = SIZE): Promise<string> {
+  const run = renderLock.then(() => renderThumbnailNow(object, size))
+  renderLock = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
 }
 
 export async function thumbnailFromLibraryId(libraryId: string): Promise<string> {
@@ -111,4 +138,83 @@ export async function thumbnailFromAsset(id: string, format?: string): Promise<s
   const buffer = await restoreAssetBinary(id)
   if (!buffer) return undefined
   return thumbnailFromBuffer(format || 'glb', buffer)
+}
+
+export async function rememberAssetThumbnail(id: string, url: string) {
+  if (!id || !url.startsWith('data:')) return
+  thumbMemory.set(id, url)
+  try {
+    await idbPutThumb(id, url)
+  } catch {
+    /* 预览缓存失败不影响使用 */
+  }
+}
+
+export async function forgetAssetThumbnail(id: string) {
+  thumbMemory.delete(id)
+  inflight.delete(id)
+  try {
+    await idbDeleteThumb(id)
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function ensureAssetThumbnail(id: string, format?: string): Promise<string | undefined> {
+  const mem = thumbMemory.get(id)
+  if (mem) return mem
+  const pending = inflight.get(id)
+  if (pending) return pending
+
+  const task = (async () => {
+    try {
+      const stored = await idbGetThumb(id)
+      if (stored) {
+        thumbMemory.set(id, stored)
+        return stored
+      }
+      const url = await thumbnailFromAsset(id, format)
+      if (url) await rememberAssetThumbnail(id, url)
+      return url
+    } finally {
+      inflight.delete(id)
+    }
+  })()
+  inflight.set(id, task)
+  return task
+}
+
+export async function hydrateAssetThumbnails(
+  items: Array<{ id: string; format?: string; thumbnail?: string }>,
+  apply: (id: string, url: string) => void,
+) {
+  const targets = items.filter((item) => item.id && !item.thumbnail)
+  if (!targets.length) return
+
+  const needRender: typeof targets = []
+  await Promise.all(
+    targets.map(async (item) => {
+      const mem = thumbMemory.get(item.id)
+      if (mem) {
+        apply(item.id, mem)
+        return
+      }
+      try {
+        const stored = await idbGetThumb(item.id)
+        if (stored) {
+          thumbMemory.set(item.id, stored)
+          apply(item.id, stored)
+          return
+        }
+      } catch {
+        /* fall through to generate */
+      }
+      needRender.push(item)
+    }),
+  )
+
+  for (const item of needRender) {
+    const url = await ensureAssetThumbnail(item.id, item.format)
+    if (url) apply(item.id, url)
+  }
 }

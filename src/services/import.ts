@@ -104,8 +104,9 @@ export async function importLocalFile(
     const parsed = await parseModelBuffer(format, buffer.slice(0))
     triangleCount = Math.max(1, countTriangles(parsed))
     try {
-      const { renderThumbnail } = await import('@/services/thumbnail')
+      const { rememberAssetThumbnail, renderThumbnail } = await import('@/services/thumbnail')
       thumbnail = await renderThumbnail(parsed)
+      if (thumbnail) await rememberAssetThumbnail(assetId, thumbnail)
     } catch {
       /* 预览图失败不影响导入 */
     }

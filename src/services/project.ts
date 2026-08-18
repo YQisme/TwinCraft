@@ -17,6 +17,7 @@ import {
 import { emptyTwinProject, type AssetItem, type ProjectFile, type SceneNode } from '@/types'
 import { getViewer } from '@/engines/viewerBridge'
 import { fetchProject, isBackendOnline, pingBackend, saveProjectRemote } from '@/services/api'
+import { hydrateAssetThumbnails, rememberAssetThumbnail } from '@/services/thumbnail'
 
 function packProject(): ProjectFile {
   const scene = useSceneStore()
@@ -81,6 +82,23 @@ function applyFullProject(project: ProjectFile) {
   advanced.applyProject(project.advanced)
 }
 
+function hydrateStoreThumbnails() {
+  const assets = useAssetStore()
+  const apply = (id: string, url: string) => {
+    assets.setThumbnail(id, url)
+  }
+  void (async () => {
+    await hydrateAssetThumbnails(assets.favorites, apply)
+    await hydrateAssetThumbnails(
+      assets.items.filter((item) => !item.favorite),
+      apply,
+    )
+  })()
+  for (const item of assets.items) {
+    if (item.thumbnail) void rememberAssetThumbnail(item.id, item.thumbnail)
+  }
+}
+
 function syncBackendFlag() {
   useWorkspaceStore().backendOnline = isBackendOnline()
 }
@@ -106,6 +124,7 @@ export async function restoreLastProject(): Promise<boolean> {
   project.assets = applyFavoriteIds(mergeAssets(project.assets, remote?.assets, local?.assets))
   await hydrateProjectAssets(project)
   applyFullProject(project)
+  hydrateStoreThumbnails()
   const packed = packProject()
   syncFavoriteIds(packed.assets ?? [])
   saveProjectLocal(packed)
@@ -129,6 +148,7 @@ export async function importProjectFile(file: File) {
   if (!project?.nodes || !project.rootIds) throw new Error('无效的场景文件')
   await hydrateProjectAssets(project)
   applyFullProject(project)
+  hydrateStoreThumbnails()
   await persistCurrentProject()
 }
 
