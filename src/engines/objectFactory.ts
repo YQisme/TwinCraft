@@ -1,0 +1,286 @@
+import * as THREE from 'three'
+import type { MaterialProps, PrimitiveKind, SceneNode } from '@/types'
+
+export function applyStandardMaterial(
+  mat: THREE.MeshStandardMaterial,
+  props?: MaterialProps,
+) {
+  if (!props) return
+  mat.color.set(props.color)
+  mat.opacity = props.opacity
+  mat.transparent = props.opacity < 0.999
+  mat.metalness = props.metalness
+  mat.roughness = props.roughness
+  mat.emissive.set(props.emissive)
+  mat.emissiveIntensity = props.emissiveIntensity
+  mat.needsUpdate = true
+}
+
+export function makeStandard(props?: MaterialProps): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: props?.color ?? '#4ade80',
+    metalness: props?.metalness ?? 0.35,
+    roughness: props?.roughness ?? 0.45,
+  })
+  applyStandardMaterial(mat, props)
+  return mat
+}
+
+function mesh(
+  geo: THREE.BufferGeometry,
+  material: THREE.Material,
+  x = 0,
+  y = 0,
+  z = 0,
+  tint = false,
+): THREE.Mesh {
+  const m = new THREE.Mesh(geo, material)
+  m.position.set(x, y, z)
+  m.castShadow = true
+  m.receiveShadow = true
+  if (tint) m.userData.tint = true
+  return m
+}
+
+export function createPrimitiveGeometry(kind: PrimitiveKind): THREE.BufferGeometry {
+  switch (kind) {
+    case 'sphere':
+      return new THREE.SphereGeometry(0.6, 32, 24)
+    case 'cylinder':
+      return new THREE.CylinderGeometry(0.45, 0.45, 1.2, 24)
+    case 'plane':
+      return new THREE.PlaneGeometry(1, 1)
+    case 'cone':
+      return new THREE.ConeGeometry(0.5, 1.2, 24)
+    default:
+      return new THREE.BoxGeometry(1, 1, 1)
+  }
+}
+
+export function createPrimitiveObject(node: SceneNode): THREE.Object3D {
+  const geo = createPrimitiveGeometry(node.primitive ?? 'cube')
+  const mat = makeStandard(node.material)
+  const m = new THREE.Mesh(geo, mat)
+  m.castShadow = true
+  m.receiveShadow = true
+  if (node.primitive === 'plane') {
+    m.rotation.x = -Math.PI / 2
+    m.castShadow = false
+  }
+  m.userData.nodeId = node.id
+  return m
+}
+
+export function createEquipmentObject(node: SceneNode): THREE.Group {
+  const group = new THREE.Group()
+  const accent = makeStandard(node.material)
+  const body = makeStandard({
+    color: '#1e293b',
+    metalness: 0.55,
+    roughness: 0.4,
+    opacity: 1,
+    emissive: '#000000',
+    emissiveIntensity: 0,
+  })
+  const metal = makeStandard({
+    color: '#94a3b8',
+    metalness: 0.8,
+    roughness: 0.25,
+    opacity: 1,
+    emissive: '#000000',
+    emissiveIntensity: 0,
+  })
+
+  switch (node.libraryId) {
+    case 'pump': {
+      group.add(mesh(new THREE.BoxGeometry(1.4, 0.28, 1.1), body, 0, 0.14, 0))
+      group.add(mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.9, 24), accent, 0, 0.75, 0, true))
+      const pipe = mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.1, 16), metal, 0.7, 0.55, 0)
+      pipe.rotation.z = Math.PI / 2
+      group.add(pipe)
+      group.add(mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.35, 16), metal, 0, 1.25, 0))
+      break
+    }
+    case 'fan': {
+      group.add(mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), body, 0, 0.6, 0))
+      const housing = mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.35, 24, 1, true), accent, 0, 1.35, 0, true)
+      housing.rotation.x = Math.PI / 2
+      group.add(housing)
+      for (let i = 0; i < 4; i++) {
+        const blade = mesh(new THREE.BoxGeometry(1.2, 0.08, 0.22), metal, 0, 1.35, 0)
+        blade.rotation.z = (i * Math.PI) / 2
+        group.add(blade)
+      }
+      break
+    }
+    case 'motor': {
+      const cyl = mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.4, 24), accent, 0, 0.5, 0, true)
+      cyl.rotation.z = Math.PI / 2
+      group.add(cyl)
+      group.add(mesh(new THREE.BoxGeometry(0.7, 0.55, 0.7), body, 0, 0.28, 0))
+      const shaft = mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.5, 12), metal, 0.95, 0.5, 0)
+      shaft.rotation.z = Math.PI / 2
+      group.add(shaft)
+      break
+    }
+    case 'transformer': {
+      group.add(mesh(new THREE.BoxGeometry(1.6, 1.4, 1.0), body, 0, 0.7, 0))
+      group.add(mesh(new THREE.BoxGeometry(1.7, 0.12, 1.1), accent, 0, 1.45, 0, true))
+      for (let i = -1; i <= 1; i++) {
+        group.add(mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.35, 12), metal, i * 0.4, 1.7, 0))
+      }
+      break
+    }
+    case 'robot': {
+      group.add(mesh(new THREE.BoxGeometry(1.1, 0.35, 1.1), body, 0, 0.18, 0))
+      group.add(mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.9, 16), accent, 0, 0.8, 0, true))
+      const arm = mesh(new THREE.BoxGeometry(0.22, 0.22, 1.1), metal, 0.15, 1.15, 0.4)
+      arm.rotation.y = 0.4
+      group.add(arm)
+      group.add(mesh(new THREE.BoxGeometry(0.18, 0.18, 0.5), accent, 0.45, 1.15, 0.95, true))
+      break
+    }
+    case 'cctv': {
+      group.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8), metal, 0, 0.9, 0))
+      group.add(mesh(new THREE.BoxGeometry(0.28, 0.22, 0.45), body, 0, 1.35, 0.05))
+      const lens = mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.18, 16), accent, 0, 1.35, 0.3, true)
+      lens.rotation.x = Math.PI / 2
+      group.add(lens)
+      break
+    }
+    default: {
+      group.add(mesh(new THREE.BoxGeometry(1, 1, 1), accent, 0, 0.5, 0, true))
+    }
+  }
+
+  group.userData.nodeId = node.id
+  group.traverse((child) => {
+    child.userData.nodeId = node.id
+  })
+  return group
+}
+
+export function createGroupObject(node: SceneNode): THREE.Group {
+  const group = new THREE.Group()
+  const helper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 0.4, 0.4),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.35,
+    }),
+  )
+  helper.userData.helper = true
+  group.add(helper)
+  group.userData.nodeId = node.id
+  return group
+}
+
+export function createLightObject(node: SceneNode): THREE.Group {
+  const group = new THREE.Group()
+  const kind = node.light?.kind ?? 'point'
+  const color = node.light?.color ?? '#ffffff'
+  const intensity = node.light?.intensity ?? 1
+  let light: THREE.Light
+
+  if (kind === 'directional') {
+    const dir = new THREE.DirectionalLight(color, intensity)
+    dir.castShadow = node.light?.castShadow ?? true
+    dir.shadow.mapSize.set(2048, 2048)
+    dir.shadow.camera.near = 0.5
+    dir.shadow.camera.far = 80
+    dir.shadow.camera.left = -20
+    dir.shadow.camera.right = 20
+    dir.shadow.camera.top = 20
+    dir.shadow.camera.bottom = -20
+    dir.target.position.set(0, -12, 0)
+    group.add(dir)
+    group.add(dir.target)
+    light = dir
+  } else if (kind === 'spot') {
+    const spot = new THREE.SpotLight(
+      color,
+      intensity,
+      node.light?.distance ?? 40,
+      node.light?.angle ?? 0.45,
+      node.light?.penumbra ?? 0.25,
+    )
+    spot.castShadow = node.light?.castShadow ?? true
+    spot.target.position.set(0, -8, 0)
+    group.add(spot)
+    group.add(spot.target)
+    light = spot
+  } else {
+    const point = new THREE.PointLight(color, intensity, node.light?.distance ?? 40)
+    point.castShadow = node.light?.castShadow ?? true
+    group.add(point)
+    light = point
+  }
+
+  light.userData.role = 'light'
+  const bulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 16, 16),
+    new THREE.MeshBasicMaterial({ color }),
+  )
+  bulb.userData.helper = true
+  group.add(bulb)
+  group.userData.nodeId = node.id
+  group.userData.lightKind = kind
+  return group
+}
+
+export function createCameraObject(node: SceneNode): THREE.Group {
+  const group = new THREE.Group()
+  const cam = new THREE.PerspectiveCamera(
+    node.camera?.fov ?? 55,
+    1,
+    node.camera?.near ?? 0.1,
+    node.camera?.far ?? 2000,
+  )
+  cam.userData.role = 'camera'
+  group.add(cam)
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(0.35, 0.25, 0.5),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+  )
+  body.userData.helper = true
+  const lens = new THREE.Mesh(
+    new THREE.ConeGeometry(0.16, 0.28, 12),
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
+  )
+  lens.rotation.x = -Math.PI / 2
+  lens.position.z = -0.35
+  lens.userData.helper = true
+  group.add(body, lens)
+  group.userData.nodeId = node.id
+  return group
+}
+
+export function createPlaceholderModel(node: SceneNode): THREE.Group {
+  const group = new THREE.Group()
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    makeStandard(node.material ?? { color: '#64748b', opacity: 1, metalness: 0.2, roughness: 0.7, emissive: '#000', emissiveIntensity: 0 }),
+  )
+  box.position.y = 0.5
+  box.castShadow = true
+  box.receiveShadow = true
+  group.add(box)
+  group.userData.nodeId = node.id
+  group.userData.placeholder = true
+  return group
+}
+
+export function stampNodeId(obj: THREE.Object3D, id: string) {
+  obj.userData.nodeId = id
+  obj.traverse((child) => {
+    child.userData.nodeId = id
+    const mesh = child as THREE.Mesh
+    if (mesh.isMesh) {
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+    }
+  })
+}

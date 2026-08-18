@@ -4,16 +4,88 @@ export type ImportFormat = 'gltf' | 'glb' | 'obj' | 'fbx' | 'stl'
 
 export type TransformMode = 'translate' | 'rotate' | 'scale'
 
+export type SceneNodeType = 'group' | 'primitive' | 'model' | 'light' | 'camera'
+
+/** 兼容旧快照里的 mesh 类型 */
+export type LegacyNodeType = SceneNodeType | 'mesh'
+
+export type PrimitiveKind = 'cube' | 'sphere' | 'cylinder' | 'plane' | 'cone'
+
+export type LightKind = 'directional' | 'point' | 'spot'
+
+export type AssetKind = 'model' | 'texture' | 'material' | 'hdr' | 'audio' | 'video' | 'ui'
+
+export type SkyboxPreset = 'none' | 'color' | 'studio' | 'dusk' | 'industrial'
+
+export type LeftTool =
+  | 'models'
+  | 'assets'
+  | 'camera'
+  | 'lights'
+  | 'primitives'
+  | 'effects'
+  | 'ui2d'
+  | 'events'
+  | 'animation'
+
+export type Phase2Menu = 'script' | 'globals' | 'api' | 'sim' | 'iot' | 'lod' | 'tiles'
+
 export interface Vec3 {
   x: number
   y: number
   z: number
 }
 
+export interface MaterialProps {
+  color: string
+  opacity: number
+  metalness: number
+  roughness: number
+  emissive: string
+  emissiveIntensity: number
+}
+
+export interface LightProps {
+  kind: LightKind
+  color: string
+  intensity: number
+  distance: number
+  angle: number
+  penumbra: number
+  castShadow: boolean
+}
+
+export interface CameraProps {
+  fov: number
+  near: number
+  far: number
+}
+
+export interface SceneSettings {
+  name: string
+  ambientColor: string
+  ambientIntensity: number
+  background: string
+  skybox: SkyboxPreset
+  skyboxSize: number
+  skyboxBlur: number
+  skyboxIntensity: number
+  skyboxRotation: number
+  fogEnabled: boolean
+  fogColor: string
+  fogNear: number
+  fogFar: number
+  bloomEnabled: boolean
+  bloomStrength: number
+  bloomRadius: number
+  bloomThreshold: number
+  activeCameraId: string | null
+}
+
 export interface SceneNode {
   id: string
   name: string
-  type: 'group' | 'mesh' | 'light' | 'camera'
+  type: SceneNodeType
   visible: boolean
   locked: boolean
   position: Vec3
@@ -21,11 +93,37 @@ export interface SceneNode {
   scale: Vec3
   parentId: string | null
   children: string[]
-  meta?: Record<string, unknown>
+  primitive?: PrimitiveKind
+  libraryId?: string
+  assetId?: string
   sourceFile?: string
   triangleCount?: number
   originalSize?: number
   compressedSize?: number
+  material?: MaterialProps
+  light?: LightProps
+  camera?: CameraProps
+  meta?: Record<string, unknown>
+}
+
+export interface AssetItem {
+  id: string
+  name: string
+  kind: AssetKind
+  format?: string
+  mime?: string
+  size: number
+  createdAt: number
+}
+
+export interface ProjectFile {
+  version: 1
+  savedAt: number
+  settings: SceneSettings
+  nodes: Record<string, SceneNode>
+  rootIds: string[]
+  assets: AssetItem[]
+  assetData?: Record<string, string>
 }
 
 export interface ImportResult {
@@ -35,6 +133,7 @@ export interface ImportResult {
   fileSize: number
   triangleCount: number
   nodeIds: string[]
+  assetId?: string
   lightweight?: LightweightReport
 }
 
@@ -62,6 +161,7 @@ export interface SceneSnapshot {
   nodes: Record<string, SceneNode>
   rootIds: string[]
   selectedId: string | null
+  settings?: SceneSettings
 }
 
 export interface VersionRecord {

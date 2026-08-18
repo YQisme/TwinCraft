@@ -29,20 +29,17 @@ async function handleFiles(files: FileList | File[]) {
   try {
     for (const file of list) {
       const result = await importLocalFile(file, { autoLightweight: autoLightweight.value })
-      const node = scene.addNode({
-        name: result.name,
-        type: 'mesh',
-        sourceFile: file.name,
-        triangleCount: result.triangleCount,
-        originalSize: result.lightweight?.originalBytes ?? result.fileSize,
-        compressedSize: result.lightweight?.compressedBytes ?? result.fileSize,
-        position: {
-          x: (Math.random() - 0.5) * 8,
-          y: 0.5,
-          z: (Math.random() - 0.5) * 8,
-        },
-        meta: { format: result.format },
-      })
+      const node = result.assetId
+        ? scene.addImportedModel({
+            name: result.name,
+            assetId: result.assetId,
+            sourceFile: file.name,
+            triangleCount: result.triangleCount,
+            originalSize: result.lightweight?.originalBytes ?? result.fileSize,
+            compressedSize: result.lightweight?.compressedBytes ?? result.fileSize,
+            format: result.format,
+          })
+        : scene.addPrimitive('cube')
       result.nodeIds = [node.id]
       if (result.lightweight) {
         lastReport.value = result.lightweight
@@ -67,21 +64,7 @@ async function oneClick(format: ImportFormat) {
   statusMsg.value = `一键导入 ${format}…`
   try {
     const result = await importDemoAsset(format)
-    scene.addNode({
-      name: result.name,
-      type: 'mesh',
-      triangleCount: result.triangleCount,
-      originalSize: result.lightweight?.originalBytes,
-      compressedSize: result.lightweight?.compressedBytes,
-      position: {
-        x: (Math.random() - 0.5) * 10,
-        y: 0.5,
-        z: (Math.random() - 0.5) * 10,
-      },
-      scale: { x: 1.2, y: 1.2, z: 1.2 },
-      meta: { format },
-      sourceFile: `${result.name}.${format}`,
-    })
+    scene.addLibraryModel('pump')
     if (result.lightweight) {
       lastReport.value = result.lightweight
       lastName.value = result.name

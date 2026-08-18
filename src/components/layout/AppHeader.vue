@@ -1,33 +1,27 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref } from 'vue'
+import { PHASE2_MENUS } from '@/data/catalog'
+import { useEditorStore } from '@/stores/editor'
 import { useSceneStore } from '@/stores/scene'
-import { useCollabStore } from '@/stores/collab'
-import { useVersionStore } from '@/stores/version'
 import { useWorkspaceStore } from '@/stores/workspace'
-import type { AppMode, TransformMode } from '@/types'
+import {
+  exportCurrentProject,
+  importProjectFile,
+  newProject,
+  persistCurrentProject,
+} from '@/services/project'
+import type { AppMode } from '@/types'
 
 const scene = useSceneStore()
-const collab = useCollabStore()
-const version = useVersionStore()
 const workspace = useWorkspaceStore()
+const editor = useEditorStore()
+const fileOpen = ref(false)
+const openInput = ref<HTMLInputElement | null>(null)
 
 const modes: { id: AppMode; label: string }[] = [
   { id: 'edit', label: '编辑' },
   { id: 'preview', label: '预览' },
 ]
-
-const transforms: { id: TransformMode; label: string; key: string }[] = [
-  { id: 'translate', label: '移动', key: 'W' },
-  { id: 'rotate', label: '旋转', key: 'E' },
-  { id: 'scale', label: '缩放', key: 'R' },
-]
-
-const onlineCount = computed(() => collab.onlinePeers.length + (collab.connected ? 1 : 0))
-
-function commitVersion() {
-  const msg = window.prompt('版本说明', `场景更新 · ${new Date().toLocaleString()}`)
-  if (msg) version.commit(msg)
-}
 
 function switchMode(mode: AppMode) {
   if (workspace.readOnly && mode === 'edit') {
@@ -36,6 +30,40 @@ function switchMode(mode: AppMode) {
   }
   workspace.setMode(mode)
 }
+
+async function save() {
+  await persistCurrentProject()
+  workspace.showToast('场景已保存到本地')
+  fileOpen.value = false
+}
+
+async function onOpenFile(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  try {
+    await importProjectFile(file)
+    workspace.showToast('场景已打开')
+  } catch (err) {
+    workspace.showToast(err instanceof Error ? err.message : '打开失败')
+  } finally {
+    (e.target as HTMLInputElement).value = ''
+    fileOpen.value = false
+  }
+}
+
+function createNew() {
+  if (scene.dirty && !window.confirm('当前场景未保存，确定新建？')) return
+  newProject()
+  workspace.showToast('已新建场景')
+  fileOpen.value = false
+}
+
+async function goFullscreen() {
+  const el = document.querySelector('.viewport')
+  if (!el) return
+  if (!document.fullscreenElement) await el.requestFullscreen()
+  else await document.exitFullscreen()
+}
 </script>
 
 <template>
@@ -43,10 +71,29 @@ function switchMode(mode: AppMode) {
     <div class="brand">
       <div class="logo">◈</div>
       <div>
-        <div class="title">孪生智造 · 3D可视化建模平台</div>
-        <div class="sub">Three.js · Web 实时渲染</div>
+        <div class="title">数字孪生编辑器</div>
+        <div class="sub">{{ scene.settings.name }}{{ scene.dirty ? ' · 未保存' : '' }}</div>
       </div>
     </div>
+
+    <div class="file">
+      <button class="menu-btn" @click="fileOpen = !fileOpen">文件</button>
+      <div v-if="fileOpen" class="dropdown" @mouseleave="fileOpen = false">
+        <button @click="createNew">新建场景</button>
+        <button @click="openInput?.click()">打开 JSON</button>
+        <button @click="save">保存</button>
+        <button @click="exportCurrentProject(); fileOpen = false">导出 JSON</button>
+        <button @click="scene.seedDefault(); fileOpen = false">空场景（相机+平行光）</button>
+        <button @click="scene.seedDemo(); fileOpen = false">加载演示工厂</button>
+      </div>
+      <input ref="openInput" type="file" accept=".json" hidden @change="onOpenFile" />
+    </div>
+
+    <nav class="phase2">
+      <button v-for="m in PHASE2_MENUS" :key="m.id" class="menu-btn dim" @click="editor.openPhase2(m.id)">
+        {{ m.label }}
+      </button>
+    </nav>
 
     <div class="mode-switch">
       <button
@@ -57,39 +104,19 @@ function switchMode(mode: AppMode) {
         :disabled="workspace.readOnly && m.id === 'edit'"
         @click="switchMode(m.id)"
       >
-        {{ m.label }}模式
-      </button>
-    </div>
-
-    <div v-if="workspace.isEdit" class="transform-switch">
-      <button
-        v-for="t in transforms"
-        :key="t.id"
-        class="seg"
-        :class="{ active: scene.transformMode === t.id }"
-        :title="`${t.label} (${t.key})`"
-        @click="scene.setTransformMode(t.id)"
-      >
-        {{ t.label }}
+        {{ m.label }}
       </button>
     </div>
 
     <div class="actions">
       <template v-if="workspace.isPreview">
+        <button class="btn btn-ghost btn-sm" @click="goFullscreen">全屏</button>
         <button class="btn btn-ghost btn-sm" @click="workspace.shareOpen = true">分享</button>
         <button class="btn btn-primary btn-sm" @click="workspace.exportOpen = true">导出</button>
       </template>
       <template v-else>
-        <span class="tag" :class="collab.connected ? 'tag-success' : ''">
-          {{ collab.connected ? `协同中 · ${onlineCount}人` : '未连接' }}
-        </span>
-        <button
-          class="btn btn-ghost btn-sm"
-          @click="collab.connected ? collab.disconnect() : collab.connect()"
-        >
-          {{ collab.connected ? '断开协同' : '加入协同' }}
-        </button>
-        <button class="btn btn-primary btn-sm" @click="commitVersion">提交版本</button>
+        <button class="btn btn-ghost btn-sm" @click="save">保存</button>
+        <button class="btn btn-primary btn-sm" @click="workspace.setMode('preview')">播放</button>
       </template>
     </div>
   </header>
@@ -100,8 +127,8 @@ function switchMode(mode: AppMode) {
   height: var(--header-h);
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 0 14px;
+  gap: 12px;
+  padding: 0 12px;
   background: linear-gradient(180deg, #101a2e, #0c1424);
   border-bottom: 1px solid var(--border);
   z-index: 20;
@@ -110,30 +137,78 @@ function switchMode(mode: AppMode) {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 260px;
+  min-width: 180px;
 }
 .logo {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border-radius: 10px;
   display: grid;
   place-items: center;
   background: linear-gradient(135deg, #0ea5e9, #6366f1);
   color: white;
-  font-size: 18px;
+  font-size: 16px;
   box-shadow: 0 0 20px rgba(56, 189, 248, 0.35);
 }
 .title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.02em;
 }
 .sub {
   font-size: 11px;
   color: var(--text-dim);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.mode-switch,
-.transform-switch {
+.file {
+  position: relative;
+}
+.dropdown {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  min-width: 180px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  z-index: 30;
+  box-shadow: var(--shadow);
+}
+.dropdown button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.dropdown button:hover {
+  background: rgba(56, 189, 248, 0.12);
+}
+.phase2 {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+.menu-btn {
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.menu-btn:hover {
+  background: rgba(148, 163, 184, 0.1);
+}
+.menu-btn.dim {
+  color: var(--text-dim);
+}
+.mode-switch {
   display: flex;
   background: var(--bg-1);
   border: 1px solid var(--border);
@@ -150,11 +225,9 @@ function switchMode(mode: AppMode) {
 .seg.active {
   background: rgba(56, 189, 248, 0.18);
   color: var(--primary);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.3);
 }
 .seg:disabled {
   opacity: 0.4;
-  cursor: not-allowed;
 }
 .actions {
   margin-left: auto;

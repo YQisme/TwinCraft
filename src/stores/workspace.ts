@@ -8,7 +8,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const exportOpen = ref(false)
   const toast = ref('')
   const readOnly = ref(false)
-  const shareTitle = ref('智慧工厂场景')
+  const shareTitle = ref('数字孪生场景')
+  const loading = ref('')
 
   const isEdit = computed(() => mode.value === 'edit')
   const isPreview = computed(() => mode.value === 'preview')
@@ -35,6 +36,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     toast,
     readOnly,
     shareTitle,
+    loading,
     isEdit,
     isPreview,
     setMode,

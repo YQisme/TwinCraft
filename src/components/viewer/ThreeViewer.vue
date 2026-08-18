@@ -4,14 +4,13 @@ import { storeToRefs } from 'pinia'
 import { ThreeEngine } from '@/engines/threeEngine'
 import { registerViewer } from '@/engines/viewerBridge'
 import { useSceneStore } from '@/stores/scene'
-import { useCollabStore } from '@/stores/collab'
 import { useWorkspaceStore } from '@/stores/workspace'
+import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
 
 const container = ref<HTMLElement | null>(null)
 const scene = useSceneStore()
-const collab = useCollabStore()
 const workspace = useWorkspaceStore()
-const { nodes, selectedId, transformMode, gridVisible, axesVisible } = storeToRefs(scene)
+const { nodes, selectedId, transformMode, gridVisible, axesVisible, settings } = storeToRefs(scene)
 const { isEdit } = storeToRefs(workspace)
 
 let engine: ThreeEngine | null = null
@@ -23,20 +22,16 @@ onMounted(() => {
     onSelect: (id) => {
       if (!workspace.isEdit) return
       scene.select(id)
-      if (id) {
-        const n = scene.nodes[id]
-        collab.broadcastLocal('select', { nodeId: id, nodeName: n?.name })
-      }
     },
     onTransform: (id, t) => {
       if (!workspace.isEdit) return
       scene.updateTransform(id, t)
-      collab.broadcastLocal('transform', { nodeId: id, ...t })
     },
   })
   engine.setTransformMode(transformMode.value)
   engine.setHelpers(gridVisible.value, axesVisible.value)
   engine.setEditEnabled(isEdit.value)
+  engine.applySettings(settings.value)
   engine.syncNodes(nodes.value, isEdit.value ? selectedId.value : null)
   registerViewer(engine)
 
@@ -54,20 +49,61 @@ onUnmounted(() => {
   engine = null
 })
 
-watch([nodes, selectedId, isEdit], () => {
-  engine?.syncNodes(nodes.value, isEdit.value ? selectedId.value : null)
-}, { deep: true })
+watch(
+  [nodes, selectedId, isEdit],
+  () => {
+    engine?.syncNodes(nodes.value, isEdit.value ? selectedId.value : null)
+  },
+  { deep: true },
+)
 
+watch(settings, (s) => engine?.applySettings(s), { deep: true })
 watch(transformMode, (m) => engine?.setTransformMode(m))
 watch([gridVisible, axesVisible], ([g, a]) => engine?.setHelpers(g, a))
 watch(isEdit, (edit) => {
   engine?.setEditEnabled(edit)
   if (!edit) scene.select(null)
 })
+
+function onContextMenu(e: Event) {
+  e.preventDefault()
+}
+
+function onDrop(e: DragEvent) {
+  e.preventDefault()
+  if (!workspace.isEdit) return
+  const pos = engine?.screenToGround(e.clientX, e.clientY) ?? { x: 0, y: 0, z: 0 }
+  const text = e.dataTransfer?.getData('text/plain') ?? ''
+  const libraryId =
+    e.dataTransfer?.getData('application/x-dt-library') ||
+    (text.startsWith('library:') ? text.slice(8) : '')
+  const primitive = (e.dataTransfer?.getData('application/x-dt-primitive') ||
+    (text.startsWith('primitive:') ? text.slice(10) : '')) as
+    | 'cube'
+    | 'sphere'
+    | 'cylinder'
+    | 'plane'
+    | 'cone'
+    | ''
+  if (libraryId) scene.addLibraryModel(libraryId, pos)
+  else if (primitive) scene.addPrimitive(primitive, pos)
+}
+
+function onDragOver(e: DragEvent) {
+  e.preventDefault()
+}
 </script>
 
 <template>
-  <div ref="container" class="three-viewer" />
+  <div
+    ref="container"
+    class="three-viewer"
+    @contextmenu="onContextMenu"
+    @drop="onDrop"
+    @dragover="onDragOver"
+  >
+    <ViewportToolbar v-if="workspace.isEdit" />
+  </div>
 </template>
 
 <style scoped>

@@ -1,31 +1,111 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { v4 as uuid } from 'uuid'
-import type { SceneNode, SceneSnapshot, TransformMode, Vec3 } from '@/types'
+import { MODEL_LIBRARY } from '@/data/catalog'
+import type {
+  CameraProps,
+  LightKind,
+  LightProps,
+  MaterialProps,
+  PrimitiveKind,
+  ProjectFile,
+  SceneNode,
+  SceneNodeType,
+  SceneSettings,
+  SceneSnapshot,
+  TransformMode,
+  Vec3,
+  LegacyNodeType,
+} from '@/types'
 
-function defaultVec3(x = 0, y = 0, z = 0): Vec3 {
+function vec3(x = 0, y = 0, z = 0): Vec3 {
   return { x, y, z }
 }
 
-function createNode(
-  partial: Partial<SceneNode> & Pick<SceneNode, 'name' | 'type'>,
-): SceneNode {
+export function defaultMaterial(color = '#4ade80'): MaterialProps {
   return {
-    id: partial.id ?? uuid(),
-    name: partial.name,
-    type: partial.type,
-    visible: partial.visible ?? true,
-    locked: partial.locked ?? false,
-    position: partial.position ?? defaultVec3(),
-    rotation: partial.rotation ?? defaultVec3(),
-    scale: partial.scale ?? defaultVec3(1, 1, 1),
-    parentId: partial.parentId ?? null,
-    children: partial.children ?? [],
-    meta: partial.meta,
-    sourceFile: partial.sourceFile,
-    triangleCount: partial.triangleCount,
-    originalSize: partial.originalSize,
-    compressedSize: partial.compressedSize,
+    color,
+    opacity: 1,
+    metalness: 0.35,
+    roughness: 0.45,
+    emissive: '#000000',
+    emissiveIntensity: 0,
+  }
+}
+
+export function defaultLight(kind: LightKind): LightProps {
+  return {
+    kind,
+    color: '#ffffff',
+    intensity: kind === 'directional' ? 1.2 : 2,
+    distance: kind === 'directional' ? 0 : 40,
+    angle: 0.45,
+    penumbra: 0.25,
+    castShadow: true,
+  }
+}
+
+export function defaultCamera(): CameraProps {
+  return { fov: 55, near: 0.1, far: 2000 }
+}
+
+export function defaultSceneSettings(): SceneSettings {
+  return {
+    name: '未命名场景',
+    ambientColor: '#8bb4ff',
+    ambientIntensity: 0.45,
+    background: '#0b1220',
+    skybox: 'industrial',
+    skyboxSize: 400,
+    skyboxBlur: 0.2,
+    skyboxIntensity: 1,
+    skyboxRotation: 0,
+    fogEnabled: true,
+    fogColor: '#0b1220',
+    fogNear: 50,
+    fogFar: 160,
+    bloomEnabled: false,
+    bloomStrength: 0.55,
+    bloomRadius: 0.4,
+    bloomThreshold: 0.85,
+    activeCameraId: null,
+  }
+}
+
+const PRIMITIVE_PREFIX: Record<PrimitiveKind, string> = {
+  cube: 'Cube',
+  sphere: 'Sphere',
+  cylinder: 'Cylinder',
+  plane: 'Plane',
+  cone: 'Cone',
+}
+
+const LIGHT_PREFIX: Record<LightKind, string> = {
+  directional: '平行光',
+  point: '点光源',
+  spot: '聚光灯',
+}
+
+const LIBRARY_COLOR: Record<string, string> = {
+  pump: '#38bdf8',
+  fan: '#67e8f9',
+  motor: '#fbbf24',
+  transformer: '#a78bfa',
+  robot: '#34d399',
+  cctv: '#fb7185',
+}
+
+function migrateNode(raw: Omit<SceneNode, 'type'> & { type: LegacyNodeType }): SceneNode {
+  const type: SceneNodeType =
+    raw.type === 'mesh' ? (raw.sourceFile || raw.assetId ? 'model' : 'primitive') : raw.type
+  return {
+    ...raw,
+    type,
+    primitive: raw.primitive ?? (type === 'primitive' ? 'cube' : undefined),
+    material: raw.material ?? (type === 'primitive' || type === 'model' ? defaultMaterial() : undefined),
+    light: raw.light ?? (type === 'light' ? defaultLight('point') : undefined),
+    camera: raw.camera ?? (type === 'camera' ? defaultCamera() : undefined),
+    children: raw.children ?? [],
   }
 }
 
@@ -38,18 +118,42 @@ export const useSceneStore = defineStore('scene', () => {
   const isDragging = ref(false)
   const gridVisible = ref(true)
   const axesVisible = ref(true)
+  const settings = ref<SceneSettings>(defaultSceneSettings())
+  const clipboard = ref<SceneNode | null>(null)
+  const dirty = ref(false)
 
   const selectedNode = computed(() =>
     selectedId.value ? nodes.value[selectedId.value] ?? null : null,
   )
 
-  const nodeList = computed(() =>
-    Object.values(nodes.value).sort((a, b) => a.name.localeCompare(b.name)),
-  )
+  const nodeList = computed(() => Object.values(nodes.value))
+
+  const cameras = computed(() => nodeList.value.filter((n) => n.type === 'camera'))
+  const lights = computed(() => nodeList.value.filter((n) => n.type === 'light'))
 
   const totalTriangles = computed(() =>
     Object.values(nodes.value).reduce((sum, n) => sum + (n.triangleCount ?? 0), 0),
   )
+
+  const activeCamera = computed(() => {
+    if (!settings.value.activeCameraId) return cameras.value[0] ?? null
+    return nodes.value[settings.value.activeCameraId] ?? cameras.value[0] ?? null
+  })
+
+  function markDirty() {
+    dirty.value = true
+  }
+
+  function nextName(prefix: string) {
+    const used = new Set(Object.values(nodes.value).map((n) => n.name))
+    let i = 1
+    let name = `${prefix}${String(i).padStart(3, '0')}`
+    while (used.has(name)) {
+      i += 1
+      name = `${prefix}${String(i).padStart(3, '0')}`
+    }
+    return name
+  }
 
   function select(id: string | null) {
     selectedId.value = id
@@ -57,6 +161,32 @@ export const useSceneStore = defineStore('scene', () => {
 
   function setTransformMode(mode: TransformMode) {
     transformMode.value = mode
+  }
+
+  function createNode(partial: Partial<SceneNode> & Pick<SceneNode, 'name' | 'type'>): SceneNode {
+    return {
+      id: partial.id ?? uuid(),
+      name: partial.name,
+      type: partial.type,
+      visible: partial.visible ?? true,
+      locked: partial.locked ?? false,
+      position: partial.position ?? vec3(),
+      rotation: partial.rotation ?? vec3(),
+      scale: partial.scale ?? vec3(1, 1, 1),
+      parentId: partial.parentId ?? null,
+      children: partial.children ?? [],
+      primitive: partial.primitive,
+      libraryId: partial.libraryId,
+      assetId: partial.assetId,
+      sourceFile: partial.sourceFile,
+      triangleCount: partial.triangleCount,
+      originalSize: partial.originalSize,
+      compressedSize: partial.compressedSize,
+      material: partial.material,
+      light: partial.light,
+      camera: partial.camera,
+      meta: partial.meta,
+    }
   }
 
   function addNode(partial: Partial<SceneNode> & Pick<SceneNode, 'name' | 'type'>) {
@@ -68,6 +198,7 @@ export const useSceneStore = defineStore('scene', () => {
       rootIds.value.push(node.id)
     }
     selectedId.value = node.id
+    markDirty()
     return node
   }
 
@@ -93,6 +224,8 @@ export const useSceneStore = defineStore('scene', () => {
     }
 
     if (selectedId.value === id) selectedId.value = null
+    if (settings.value.activeCameraId === id) settings.value.activeCameraId = cameras.value[0]?.id ?? null
+    markDirty()
   }
 
   function updateTransform(
@@ -104,28 +237,45 @@ export const useSceneStore = defineStore('scene', () => {
     if (patch.position) node.position = { ...patch.position }
     if (patch.rotation) node.rotation = { ...patch.rotation }
     if (patch.scale) node.scale = { ...patch.scale }
+    markDirty()
   }
 
   function renameNode(id: string, name: string) {
     const node = nodes.value[id]
-    if (node) node.name = name
+    if (node && name.trim()) {
+      node.name = name.trim()
+      markDirty()
+    }
   }
 
   function toggleVisible(id: string) {
     const node = nodes.value[id]
-    if (node) node.visible = !node.visible
+    if (node) {
+      node.visible = !node.visible
+      markDirty()
+    }
+  }
+
+  function setVisible(id: string, visible: boolean) {
+    const node = nodes.value[id]
+    if (node) {
+      node.visible = visible
+      markDirty()
+    }
   }
 
   function toggleLocked(id: string) {
     const node = nodes.value[id]
-    if (node) node.locked = !node.locked
+    if (node) {
+      node.locked = !node.locked
+      markDirty()
+    }
   }
 
   function reparent(id: string, newParentId: string | null, index?: number) {
     const node = nodes.value[id]
     if (!node || id === newParentId) return
 
-    // Prevent circular
     let cursor = newParentId
     while (cursor) {
       if (cursor === id) return
@@ -145,64 +295,262 @@ export const useSceneStore = defineStore('scene', () => {
       const children = nodes.value[newParentId].children
       if (typeof index === 'number') children.splice(index, 0, id)
       else children.push(id)
+    } else if (typeof index === 'number') {
+      rootIds.value.splice(index, 0, id)
     } else {
-      if (typeof index === 'number') rootIds.value.splice(index, 0, id)
-      else rootIds.value.push(id)
+      rootIds.value.push(id)
     }
+    markDirty()
+  }
+
+  function duplicateNode(id: string) {
+    const node = nodes.value[id]
+    if (!node) return null
+
+    const cloneTree = (source: SceneNode, parentId: string | null): SceneNode => {
+      const cloned = addNode({
+        ...source,
+        id: uuid(),
+        name: nextName(source.name.replace(/\d+$/, '') || source.name),
+        parentId,
+        children: [],
+        position: {
+          x: source.position.x + (parentId === source.parentId ? 1.2 : 0),
+          y: source.position.y,
+          z: source.position.z,
+        },
+        material: source.material ? { ...source.material } : undefined,
+        light: source.light ? { ...source.light } : undefined,
+        camera: source.camera ? { ...source.camera } : undefined,
+      })
+      for (const childId of source.children) {
+        const child = nodes.value[childId]
+        if (child) cloneTree(child, cloned.id)
+      }
+      return cloned
+    }
+
+    return cloneTree(node, node.parentId)
+  }
+
+  function copySelected() {
+    if (!selectedNode.value) return
+    clipboard.value = JSON.parse(JSON.stringify(selectedNode.value)) as SceneNode
+  }
+
+  function pasteClipboard() {
+    if (!clipboard.value) return null
+    const src = clipboard.value
+    return addNode({
+      ...src,
+      id: uuid(),
+      name: nextName(src.name.replace(/\d+$/, '') || src.name),
+      parentId: selectedNode.value?.id === src.id ? src.parentId : selectedId.value,
+      children: [],
+      position: { x: src.position.x + 1.2, y: src.position.y, z: src.position.z },
+      material: src.material ? { ...src.material } : undefined,
+      light: src.light ? { ...src.light } : undefined,
+      camera: src.camera ? { ...src.camera } : undefined,
+    })
+  }
+
+  function updateMaterial(id: string, patch: Partial<MaterialProps>) {
+    const node = nodes.value[id]
+    if (!node) return
+    node.material = { ...defaultMaterial(), ...node.material, ...patch }
+    markDirty()
+  }
+
+  function updateLight(id: string, patch: Partial<LightProps>) {
+    const node = nodes.value[id]
+    if (!node?.light) return
+    node.light = { ...node.light, ...patch }
+    markDirty()
+  }
+
+  function updateCamera(id: string, patch: Partial<CameraProps>) {
+    const node = nodes.value[id]
+    if (!node?.camera) return
+    node.camera = { ...node.camera, ...patch }
+    markDirty()
+  }
+
+  function updateSettings(patch: Partial<SceneSettings>) {
+    settings.value = { ...settings.value, ...patch }
+    markDirty()
+  }
+
+  function setActiveCamera(id: string | null) {
+    settings.value.activeCameraId = id
+    markDirty()
+  }
+
+  function addPrimitive(kind: PrimitiveKind, position?: Vec3) {
+    const colors: Record<PrimitiveKind, string> = {
+      cube: '#38bdf8',
+      sphere: '#34d399',
+      cylinder: '#fbbf24',
+      plane: '#94a3b8',
+      cone: '#fb7185',
+    }
+    return addNode({
+      name: nextName(PRIMITIVE_PREFIX[kind]),
+      type: 'primitive',
+      primitive: kind,
+      position: position ?? vec3(0, kind === 'plane' ? 0 : 0.5, 0),
+      scale: kind === 'plane' ? vec3(4, 1, 4) : vec3(1, 1, 1),
+      material: defaultMaterial(colors[kind]),
+    })
+  }
+
+  function addLight(kind: LightKind, position?: Vec3) {
+    const pos =
+      position ??
+      (kind === 'directional' ? vec3(6, 12, 4) : kind === 'spot' ? vec3(0, 8, 4) : vec3(0, 5, 0))
+    return addNode({
+      name: nextName(LIGHT_PREFIX[kind]),
+      type: 'light',
+      position: pos,
+      rotation: kind === 'directional' || kind === 'spot' ? vec3(-50, 20, 0) : vec3(),
+      light: defaultLight(kind),
+    })
+  }
+
+  function addCamera(position?: Vec3) {
+    const node = addNode({
+      name: nextName('相机'),
+      type: 'camera',
+      position: position ?? vec3(12, 8, 12),
+      rotation: vec3(-20, 35, 0),
+      camera: defaultCamera(),
+    })
+    if (!settings.value.activeCameraId) settings.value.activeCameraId = node.id
+    return node
+  }
+
+  function addLibraryModel(libraryId: string, position?: Vec3) {
+    const item = MODEL_LIBRARY.find((m) => m.id === libraryId)
+    return addNode({
+      name: nextName(item?.name ?? '设备'),
+      type: 'model',
+      libraryId,
+      position: position ?? vec3(0, 0, 0),
+      material: defaultMaterial(LIBRARY_COLOR[libraryId] ?? '#38bdf8'),
+      triangleCount: 2400,
+    })
+  }
+
+  function addImportedModel(input: {
+    name: string
+    assetId: string
+    sourceFile: string
+    triangleCount: number
+    originalSize?: number
+    compressedSize?: number
+    format: string
+    position?: Vec3
+  }) {
+    return addNode({
+      name: nextName(input.name),
+      type: 'model',
+      assetId: input.assetId,
+      sourceFile: input.sourceFile,
+      triangleCount: input.triangleCount,
+      originalSize: input.originalSize,
+      compressedSize: input.compressedSize,
+      position: input.position ?? vec3(0, 0, 0),
+      material: defaultMaterial('#94a3b8'),
+      meta: { format: input.format },
+    })
+  }
+
+  function addGroup(name = '组') {
+    return addNode({
+      name: nextName(name),
+      type: 'group',
+      position: vec3(),
+    })
   }
 
   function getSnapshot(): SceneSnapshot {
     return {
-      nodes: JSON.parse(JSON.stringify(nodes.value)),
+      nodes: JSON.parse(JSON.stringify(nodes.value)) as Record<string, SceneNode>,
       rootIds: [...rootIds.value],
       selectedId: selectedId.value,
+      settings: JSON.parse(JSON.stringify(settings.value)) as SceneSettings,
     }
   }
 
   function applySnapshot(snapshot: SceneSnapshot) {
-    nodes.value = JSON.parse(JSON.stringify(snapshot.nodes))
+    const next: Record<string, SceneNode> = {}
+    for (const [id, node] of Object.entries(snapshot.nodes)) {
+      next[id] = migrateNode(node as Omit<SceneNode, 'type'> & { type: LegacyNodeType })
+    }
+    nodes.value = next
     rootIds.value = [...snapshot.rootIds]
     selectedId.value = snapshot.selectedId
+    if (snapshot.settings) settings.value = { ...defaultSceneSettings(), ...snapshot.settings }
+    dirty.value = false
+  }
+
+  function toProject(assets: ProjectFile['assets']): ProjectFile {
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      settings: JSON.parse(JSON.stringify(settings.value)) as SceneSettings,
+      nodes: JSON.parse(JSON.stringify(nodes.value)) as Record<string, SceneNode>,
+      rootIds: [...rootIds.value],
+      assets,
+    }
+  }
+
+  function applyProject(project: ProjectFile) {
+    applySnapshot({
+      nodes: project.nodes,
+      rootIds: project.rootIds,
+      selectedId: null,
+      settings: project.settings,
+    })
   }
 
   function clearScene() {
     nodes.value = {}
     rootIds.value = []
     selectedId.value = null
+    settings.value = defaultSceneSettings()
+    markDirty()
   }
 
-  // Seed demo content
+  function seedDefault() {
+    clearScene()
+    settings.value.name = '未命名场景'
+    const cam = addCamera(vec3(12, 10, 14))
+    cam.name = '默认相机'
+    const light = addLight('directional', vec3(8, 16, 6))
+    light.name = '平行光'
+    settings.value.activeCameraId = cam.id
+    selectedId.value = null
+    dirty.value = false
+  }
+
   function seedDemo() {
     clearScene()
-    const factory = addNode({
-      name: '智慧工厂',
-      type: 'group',
-      position: defaultVec3(0, 0, 0),
-    })
-    addNode({
-      name: '装配线-A',
-      type: 'mesh',
-      parentId: factory.id,
-      position: defaultVec3(-4, 0, 0),
-      scale: defaultVec3(2, 0.4, 6),
-      triangleCount: 12800,
-      originalSize: 4_200_000,
-      compressedSize: 168_000,
-    })
-    addNode({
-      name: 'AGV-01',
-      type: 'mesh',
-      parentId: factory.id,
-      position: defaultVec3(2, 0.3, 1),
-      triangleCount: 5400,
-      originalSize: 1_800_000,
-      compressedSize: 72_000,
-    })
-    addNode({
-      name: '主光源',
-      type: 'light',
-      position: defaultVec3(5, 10, 5),
-    })
+    settings.value.name = '智慧工厂演示'
+    const cam = addCamera(vec3(16, 12, 18))
+    cam.name = '默认相机'
+    const light = addLight('directional', vec3(10, 18, 8))
+    light.name = '主光源'
+    const factory = addGroup('Factory')
+    const pump = addLibraryModel('pump', vec3(-4, 0, 0))
+    reparent(pump.id, factory.id)
+    const fan = addLibraryModel('fan', vec3(0, 0, 0))
+    reparent(fan.id, factory.id)
+    const robot = addLibraryModel('robot', vec3(4, 0, 2))
+    reparent(robot.id, factory.id)
+    addPrimitive('plane', vec3(0, 0, 0))
+    settings.value.activeCameraId = cam.id
+    selectedId.value = null
+    dirty.value = false
   }
 
   return {
@@ -214,9 +562,15 @@ export const useSceneStore = defineStore('scene', () => {
     isDragging,
     gridVisible,
     axesVisible,
+    settings,
+    clipboard,
+    dirty,
     selectedNode,
     nodeList,
+    cameras,
+    lights,
     totalTriangles,
+    activeCamera,
     select,
     setTransformMode,
     addNode,
@@ -224,11 +578,31 @@ export const useSceneStore = defineStore('scene', () => {
     updateTransform,
     renameNode,
     toggleVisible,
+    setVisible,
     toggleLocked,
     reparent,
+    duplicateNode,
+    copySelected,
+    pasteClipboard,
+    updateMaterial,
+    updateLight,
+    updateCamera,
+    updateSettings,
+    setActiveCamera,
+    addPrimitive,
+    addLight,
+    addCamera,
+    addLibraryModel,
+    addImportedModel,
+    addGroup,
+    nextName,
     getSnapshot,
     applySnapshot,
+    toProject,
+    applyProject,
     clearScene,
+    seedDefault,
     seedDemo,
+    markDirty,
   }
 })

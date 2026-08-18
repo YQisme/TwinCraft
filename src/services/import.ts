@@ -1,5 +1,9 @@
 import { v4 as uuid } from 'uuid'
-import type { ImportFormat, ImportResult, LightweightReport } from '@/types'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
+import * as THREE from 'three'
+import type { ImportFormat, ImportResult } from '@/types'
+import { persistAssetBinary } from './persistence'
 import { lightweightModel } from './lightweight'
 
 const EXT_MAP: Record<string, ImportFormat> = {
@@ -24,40 +28,76 @@ export const SUPPORTED_FORMATS: Array<{
   accept: string
   desc: string
 }> = [
+  { format: 'glb', label: 'GLB', accept: '.glb', desc: '二进制 glTF，优先' },
   { format: 'gltf', label: 'glTF', accept: '.gltf', desc: 'Web 标准场景格式' },
-  { format: 'glb', label: 'GLB', accept: '.glb', desc: '二进制 glTF，推荐' },
   { format: 'obj', label: 'OBJ', accept: '.obj', desc: '通用网格格式' },
-  { format: 'fbx', label: 'FBX', accept: '.fbx', desc: '工业/动画资产' },
-  { format: 'stl', label: 'STL', accept: '.stl', desc: 'CAD / 3D 打印' },
 ]
 
-function estimateTriangles(fileSize: number, format: ImportFormat): number {
-  const density: Record<ImportFormat, number> = {
-    gltf: 80,
-    glb: 90,
-    obj: 60,
-    fbx: 70,
-    stl: 100,
-  }
-  return Math.max(500, Math.round((fileSize / 1024) * (density[format] ?? 50)))
+export const PHASE1_FORMATS: ImportFormat[] = ['glb', 'gltf', 'obj']
+
+export function countTriangles(root: THREE.Object3D): number {
+  let tris = 0
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    if (!mesh.isMesh || !mesh.geometry) return
+    const geo = mesh.geometry
+    const index = geo.index
+    tris += index ? index.count / 3 : (geo.attributes.position?.count ?? 0) / 3
+  })
+  return Math.round(tris)
 }
 
-/** 解析本地文件并生成导入结果（MVP：基于文件元数据构建场景节点，真实解析可接 GLTFLoader 等） */
+export async function parseModelBuffer(
+  format: ImportFormat,
+  buffer: ArrayBuffer,
+): Promise<THREE.Group> {
+  if (format === 'glb' || format === 'gltf') {
+    const loader = new GLTFLoader()
+    const gltf = await loader.parseAsync(buffer, '')
+    const group = new THREE.Group()
+    group.add(gltf.scene)
+    return group
+  }
+  if (format === 'obj') {
+    const text = new TextDecoder().decode(buffer)
+    const parsed = new OBJLoader().parse(text)
+    const group = new THREE.Group()
+    group.add(parsed)
+    return group
+  }
+  throw new Error(`第一阶段暂不解析 ${format.toUpperCase()}，请使用 GLB / GLTF / OBJ`)
+}
+
 export async function importLocalFile(
   file: File,
   options: { autoLightweight?: boolean } = { autoLightweight: true },
 ): Promise<ImportResult> {
   const format = detectFormat(file.name)
-  if (!format) {
-    throw new Error(`不支持的格式：${file.name}`)
+  if (!format) throw new Error(`不支持的格式：${file.name}`)
+  if (!PHASE1_FORMATS.includes(format)) {
+    throw new Error(`第一阶段仅支持 GLB / GLTF / OBJ，当前为 ${format.toUpperCase()}`)
   }
 
-  const delay = Math.min(1200, 120 + file.size / 50_000)
-  await new Promise((r) => setTimeout(r, delay))
+  const buffer = await file.arrayBuffer()
+  const assetId = uuid()
+  await persistAssetBinary(assetId, buffer)
 
-  const triangleCount = estimateTriangles(file.size, format)
-  let lightweight: LightweightReport | undefined
+  let triangleCount = Math.max(500, Math.round(file.size / 80))
+  try {
+    const parsed = await parseModelBuffer(format, buffer.slice(0))
+    triangleCount = Math.max(1, countTriangles(parsed))
+    parsed.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      if (mesh.geometry) mesh.geometry.dispose()
+      const mat = mesh.material
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose())
+      else if (mat) mat.dispose()
+    })
+  } catch {
+    // 解析失败时仍保留文件，用体积估算三角面
+  }
 
+  let lightweight
   if (options.autoLightweight !== false) {
     lightweight = await lightweightModel({
       name: file.name,
@@ -74,34 +114,23 @@ export async function importLocalFile(
     fileSize: file.size,
     triangleCount: lightweight?.optimizedTriangles ?? triangleCount,
     nodeIds: [],
+    assetId,
     lightweight,
   }
 }
 
-/** 一键演示导入（无需真实文件） */
+/** 兼容旧导入面板：生成演示资产元数据，不再伪造网格文件 */
 export async function importDemoAsset(format: ImportFormat): Promise<ImportResult> {
-  const presets: Record<ImportFormat, { name: string; size: number; tris: number }> = {
-    gltf: { name: '产线设备_gltf', size: 18_500_000, tris: 1_240_000 },
-    glb: { name: '厂房主体_glb', size: 42_000_000, tris: 2_800_000 },
-    obj: { name: '机床模型_obj', size: 9_200_000, tris: 680_000 },
-    fbx: { name: '机械臂_fbx', size: 15_600_000, tris: 920_000 },
-    stl: { name: '零件模具_stl', size: 6_800_000, tris: 510_000 },
+  if (!PHASE1_FORMATS.includes(format)) {
+    throw new Error(`第一阶段仅支持 GLB / GLTF / OBJ`)
   }
-  const p = presets[format]
-  await new Promise((r) => setTimeout(r, 400 + Math.random() * 400))
-  const lightweight = await lightweightModel({
-    name: p.name,
-    format,
-    fileSize: p.size,
-    triangleCount: p.tris,
-  })
+  await new Promise((r) => setTimeout(r, 200))
   return {
     id: uuid(),
-    name: p.name,
+    name: `演示模型_${format}`,
     format,
-    fileSize: p.size,
-    triangleCount: lightweight.optimizedTriangles,
+    fileSize: 0,
+    triangleCount: 2400,
     nodeIds: [],
-    lightweight,
   }
 }

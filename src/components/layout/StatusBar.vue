@@ -1,33 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSceneStore } from '@/stores/scene'
-import { useCollabStore } from '@/stores/collab'
-import { useVersionStore } from '@/stores/version'
-
 import { useWorkspaceStore } from '@/stores/workspace'
 
 const scene = useSceneStore()
-const collab = useCollabStore()
-const version = useVersionStore()
 const workspace = useWorkspaceStore()
 
 const statusText = computed(() => {
-  const parts = [
+  return [
     workspace.isPreview ? '预览模式' : '编辑模式',
-    `引擎: Three.js`,
-    `节点: ${Object.keys(scene.nodes).length}`,
-    `三角面: ${scene.totalTriangles.toLocaleString()}`,
-    `版本: ${version.currentVersion?.label ?? '-'}`,
-  ]
-  if (collab.connected && workspace.isEdit) parts.push(`房间: ${collab.roomId}`)
-  return parts.join('  ·  ')
+    `节点 ${Object.keys(scene.nodes).length}`,
+    `三角面 ${scene.totalTriangles.toLocaleString()}`,
+    `相机 ${scene.cameras.length}`,
+    `灯光 ${scene.lights.length}`,
+  ].join('  ·  ')
 })
 </script>
 
 <template>
   <footer class="statusbar">
     <span>{{ statusText }}</span>
-    <span class="right">WebGL 实时渲染 · 无需插件</span>
+    <span class="right">W/E/R 变换 · Del 删除 · Ctrl+S 保存 · Ctrl+D 复制</span>
   </footer>
 </template>
 

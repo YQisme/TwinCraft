@@ -1,50 +1,71 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import StatusBar from '@/components/layout/StatusBar.vue'
+import LeftToolbar from '@/components/layout/LeftToolbar.vue'
 import ThreeViewer from '@/components/viewer/ThreeViewer.vue'
-import ImportPanel from '@/components/import/ImportPanel.vue'
 import SceneHierarchy from '@/components/editor/SceneHierarchy.vue'
 import PropertyPanel from '@/components/editor/PropertyPanel.vue'
-import CollabPanel from '@/components/collab/CollabPanel.vue'
-import VersionPanel from '@/components/collab/VersionPanel.vue'
+import LibraryPanel from '@/components/library/LibraryPanel.vue'
+import ComingSoonDialog from '@/components/editor/ComingSoonDialog.vue'
 import ShareDialog from '@/components/preview/ShareDialog.vue'
 import ExportMenu from '@/components/preview/ExportMenu.vue'
 import { useSceneStore } from '@/stores/scene'
-import { useVersionStore } from '@/stores/version'
-import { useCollabStore } from '@/stores/collab'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { persistCurrentProject, restoreLastProject } from '@/services/project'
+import { getViewer } from '@/engines/viewerBridge'
 
 const scene = useSceneStore()
-const version = useVersionStore()
-const collab = useCollabStore()
 const workspace = useWorkspaceStore()
+
+let saveTimer = 0
+watch(
+  () => scene.dirty,
+  (dirty) => {
+    if (!dirty || workspace.readOnly) return
+    window.clearTimeout(saveTimer)
+    saveTimer = window.setTimeout(() => {
+      void persistCurrentProject()
+    }, 1200)
+  },
+)
 
 function onKey(e: KeyboardEvent) {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  const ctrl = e.ctrlKey || e.metaKey
+  if (ctrl && e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    void persistCurrentProject().then(() => workspace.showToast('场景已保存'))
+    return
+  }
   if (!workspace.isEdit) return
   if (e.key === 'w' || e.key === 'W') scene.setTransformMode('translate')
   if (e.key === 'e' || e.key === 'E') scene.setTransformMode('rotate')
   if (e.key === 'r' || e.key === 'R') scene.setTransformMode('scale')
-  if (e.key === 'Delete' && scene.selectedId) {
-    const id = scene.selectedId
-    const name = scene.nodes[id]?.name
-    scene.removeNode(id)
-    collab.broadcastLocal('delete', { nodeId: id, nodeName: name })
+  if (e.key === 'f' || e.key === 'F') {
+    if (scene.selectedId) getViewer()?.focus(scene.selectedId)
+  }
+  if (ctrl && e.key.toLowerCase() === 'd') {
+    e.preventDefault()
+    if (scene.selectedId) scene.duplicateNode(scene.selectedId)
+  }
+  if (ctrl && e.key.toLowerCase() === 'c') scene.copySelected()
+  if (ctrl && e.key.toLowerCase() === 'v') scene.pasteClipboard()
+  if ((e.key === 'Delete' || e.key === 'Backspace') && scene.selectedId) {
+    scene.removeNode(scene.selectedId)
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   workspace.readOnly = false
-  if (!Object.keys(scene.nodes).length) {
-    scene.seedDemo()
-    version.initBaseline()
-  }
+  const restored = await restoreLastProject()
+  if (!restored && !Object.keys(scene.nodes).length) scene.seedDefault()
   window.addEventListener('keydown', onKey)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
+  window.clearTimeout(saveTimer)
 })
 </script>
 
@@ -52,30 +73,28 @@ onUnmounted(() => {
   <div class="workspace" :class="{ preview: workspace.isPreview }">
     <AppHeader />
     <div class="main">
+      <LeftToolbar v-if="workspace.isEdit" />
       <aside v-if="workspace.isEdit" class="left">
-        <ImportPanel />
         <SceneHierarchy />
-        <PropertyPanel />
+        <LibraryPanel />
       </aside>
 
       <section class="viewport">
         <ThreeViewer />
         <div class="badge">
-          {{ workspace.isPreview ? '预览模式 · 可旋转查看' : 'Three.js 实时渲染' }}
+          {{ workspace.isPreview ? '预览 / 运行' : '左键选择 · 右键旋转 · 中键平移 · 滚轮缩放' }}
         </div>
-        <div v-if="workspace.isPreview" class="preview-hint">
-          {{ workspace.shareTitle }} · 拖拽旋转 / 滚轮缩放
-        </div>
+        <div v-if="workspace.loading" class="loading">{{ workspace.loading }}</div>
       </section>
 
       <aside v-if="workspace.isEdit" class="right">
-        <CollabPanel />
-        <VersionPanel />
+        <PropertyPanel />
       </aside>
     </div>
     <StatusBar />
     <ShareDialog v-if="workspace.shareOpen" />
     <ExportMenu v-if="workspace.exportOpen" />
+    <ComingSoonDialog />
     <div v-if="workspace.toast" class="toast">{{ workspace.toast }}</div>
   </div>
 </template>
@@ -92,9 +111,8 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--sidebar-w) 1fr var(--panel-w);
-  gap: 8px;
-  padding: 8px;
+  grid-template-columns: var(--toolbar-w) var(--left-panel-w) 1fr var(--right-panel-w);
+  gap: 0;
 }
 .workspace.preview .main {
   grid-template-columns: 1fr;
@@ -102,24 +120,29 @@ onUnmounted(() => {
 .left,
 .right {
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 8px;
+  background: var(--bg-0);
+}
+.left {
+  border-right: 1px solid var(--border);
+}
+.right {
+  border-left: 1px solid var(--border);
 }
 .viewport {
   min-width: 0;
   min-height: 0;
   position: relative;
-  border-radius: var(--radius);
   overflow: hidden;
-  border: 1px solid var(--border);
   background: var(--bg-1);
-  box-shadow: var(--shadow);
 }
 .badge {
   position: absolute;
-  top: 10px;
+  bottom: 10px;
   left: 10px;
   z-index: 5;
   padding: 4px 10px;
@@ -129,21 +152,20 @@ onUnmounted(() => {
   border: 1px solid var(--border);
   backdrop-filter: blur(8px);
   pointer-events: none;
+  color: var(--text-dim);
 }
-.preview-hint {
+.loading {
   position: absolute;
-  bottom: 12px;
+  top: 52px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 5;
+  z-index: 8;
   padding: 6px 12px;
   border-radius: 999px;
   font-size: 12px;
-  color: var(--text-dim);
-  background: rgba(7, 11, 20, 0.7);
-  border: 1px solid var(--border);
-  pointer-events: none;
-  white-space: nowrap;
+  background: rgba(7, 11, 20, 0.8);
+  border: 1px solid var(--border-strong);
+  color: var(--primary);
 }
 .toast {
   position: fixed;
