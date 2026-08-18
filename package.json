@@ -2,6 +2,7 @@
   "name": "digital-twin-platform",
   "private": true,
   "version": "0.1.0",
+  "packageManager": "yarn@1.22.22",
   "type": "module",
   "scripts": {
     "dev": "vite",

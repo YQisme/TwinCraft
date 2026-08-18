@@ -15,9 +15,11 @@
 ## 快速开始
 
 ```bash
-npm install
-npm run dev
+yarn
+yarn dev
 ```
+
+其它常用命令：`yarn build`、`yarn preview`。
 
 浏览器打开终端提示的本地地址（默认 `http://localhost:5173`）。
 
