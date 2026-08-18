@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { v4 as uuid } from 'uuid'
 import type { AssetItem, AssetKind } from '@/types'
-import { removeAssetBinary } from '@/services/persistence'
+import { removeAssetBinary, syncFavoriteIds } from '@/services/persistence'
 import { useSceneStore } from '@/stores/scene'
 
 export const useAssetStore = defineStore('assets', () => {
@@ -51,6 +51,7 @@ export const useAssetStore = defineStore('assets', () => {
     const item = items.value.find((a) => a.id === id)
     if (!item) return
     item.favorite = !item.favorite
+    syncFavoriteIds(items.value)
     touch()
   }
 
@@ -64,6 +65,7 @@ export const useAssetStore = defineStore('assets', () => {
   function removeAsset(id: string) {
     items.value = items.value.filter((a) => a.id !== id)
     void removeAssetBinary(id)
+    syncFavoriteIds(items.value)
     touch()
   }
 
@@ -73,6 +75,7 @@ export const useAssetStore = defineStore('assets', () => {
 
   function clear() {
     items.value = []
+    syncFavoriteIds([])
   }
 
   function kindLabel(kind: AssetKind): string {

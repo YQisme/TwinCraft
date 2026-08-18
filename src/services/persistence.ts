@@ -4,6 +4,47 @@ import { cloneBuffer, deleteModelBuffer, getModelBuffer, setModelBuffer } from '
 import { deleteRemoteAsset, downloadAsset, listRemoteAssets, uploadAsset } from './api'
 
 const SCENE_KEY = 'dt-editor-scene-v1'
+const FAVORITES_KEY = 'dt-editor-favorites-v1'
+
+export function slimAssetsForPersist(assets: AssetItem[]): AssetItem[] {
+  return assets.map(({ thumbnail, ...rest }) => rest)
+}
+
+export function slimProjectForPersist(project: ProjectFile): ProjectFile {
+  return {
+    ...project,
+    assets: slimAssetsForPersist(project.assets ?? []),
+    assetData: undefined,
+  }
+}
+
+export function syncFavoriteIds(assets: AssetItem[]) {
+  const ids = assets.filter((a) => a.favorite).map((a) => a.id)
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(ids))
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+export function loadFavoriteIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY)
+    if (!raw) return new Set()
+    const ids = JSON.parse(raw) as string[]
+    return new Set(Array.isArray(ids) ? ids.filter(Boolean) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+export function applyFavoriteIds(assets: AssetItem[], favoriteIds = loadFavoriteIds()): AssetItem[] {
+  if (!favoriteIds.size) return assets
+  return assets.map((a) => ({
+    ...a,
+    favorite: !!(a.favorite || favoriteIds.has(a.id)),
+  }))
+}
 
 export type AssetBinaryMeta = {
   name?: string
@@ -59,11 +100,13 @@ export async function removeAssetBinary(id: string) {
 }
 
 export function saveProjectLocal(project: ProjectFile) {
-  const slim: ProjectFile = {
-    ...project,
-    assetData: undefined,
+  syncFavoriteIds(project.assets ?? [])
+  const slim = slimProjectForPersist(project)
+  try {
+    localStorage.setItem(SCENE_KEY, JSON.stringify(slim))
+  } catch (err) {
+    console.warn('[persistence] 场景写入本机缓存失败', err)
   }
-  localStorage.setItem(SCENE_KEY, JSON.stringify(slim))
 }
 
 export function loadProjectLocal(): ProjectFile | null {
@@ -89,7 +132,16 @@ export async function hydrateProjectAssets(project: ProjectFile) {
 
   const byId = new Map((project.assets ?? []).map((a) => [a.id, { ...a }]))
   for (const item of remoteItems) {
-    if (!byId.has(item.id)) {
+    const prev = byId.get(item.id)
+    if (prev) {
+      byId.set(item.id, {
+        ...prev,
+        name: item.name || prev.name,
+        format: item.format ?? prev.format,
+        mime: item.mime ?? prev.mime,
+        size: item.size ?? prev.size,
+      })
+    } else {
       byId.set(item.id, {
         id: item.id,
         name: item.name || item.id,
@@ -112,7 +164,7 @@ export async function hydrateProjectAssets(project: ProjectFile) {
       })
     }
   }
-  project.assets = [...byId.values()]
+  project.assets = applyFavoriteIds([...byId.values()])
 
   for (const id of ids) {
     if (project.assetData?.[id]) {

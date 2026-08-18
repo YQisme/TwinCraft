@@ -46,7 +46,11 @@ export async function fetchProject(): Promise<ProjectFile | null> {
 
 export async function saveProjectRemote(project: ProjectFile): Promise<boolean> {
   try {
-    const slim: ProjectFile = { ...project, assetData: undefined }
+    const slim = {
+      ...project,
+      assets: (project.assets ?? []).map(({ thumbnail, ...rest }) => rest),
+      assetData: undefined,
+    }
     const res = await fetch(`${API_BASE}/projects/${encodeURIComponent(getProjectId())}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },

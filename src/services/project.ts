@@ -4,12 +4,15 @@ import { useTwinStore } from '@/stores/twin'
 import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
 import {
+  applyFavoriteIds,
   buildExportFile,
   downloadJson,
   hydrateProjectAssets,
   loadProjectLocal,
   readFileAsText,
   saveProjectLocal,
+  slimProjectForPersist,
+  syncFavoriteIds,
 } from '@/services/persistence'
 import { emptyTwinProject, type AssetItem, type ProjectFile, type SceneNode } from '@/types'
 import { getViewer } from '@/engines/viewerBridge'
@@ -36,7 +39,7 @@ function mergeAssets(...lists: Array<AssetItem[] | undefined>): AssetItem[] {
       map.set(item.id, {
         ...prev,
         ...item,
-        favorite: item.favorite ?? prev?.favorite ?? false,
+        favorite: !!(item.favorite || prev?.favorite),
         thumbnail: item.thumbnail || prev?.thumbnail,
       })
     }
@@ -85,8 +88,9 @@ function syncBackendFlag() {
 export async function persistCurrentProject() {
   const scene = useSceneStore()
   const project = packProject()
+  syncFavoriteIds(project.assets ?? [])
   saveProjectLocal(project)
-  const remote = await saveProjectRemote(project)
+  const remote = await saveProjectRemote(slimProjectForPersist(project))
   syncBackendFlag()
   scene.dirty = false
   return { project, remote }
@@ -99,12 +103,13 @@ export async function restoreLastProject(): Promise<boolean> {
   const local = loadProjectLocal()
   const project = chooseProject(remote, local)
   if (!project) return false
-  project.assets = mergeAssets(project.assets, remote?.assets, local?.assets)
+  project.assets = applyFavoriteIds(mergeAssets(project.assets, remote?.assets, local?.assets))
   await hydrateProjectAssets(project)
   applyFullProject(project)
   const packed = packProject()
+  syncFavoriteIds(packed.assets ?? [])
   saveProjectLocal(packed)
-  if (isBackendOnline()) await saveProjectRemote(packed)
+  if (isBackendOnline()) await saveProjectRemote(slimProjectForPersist(packed))
   syncBackendFlag()
   return true
 }
