@@ -97,6 +97,8 @@ export class ThreeEngine {
   private lastT = performance.now()
   private fps = 60
   private lodCounts = { lod0: 0, lod1: 0, lod2: 0 }
+  private ptr: { x: number; y: number; id: string | null; moved: boolean } | null = null
+  private static readonly DRAG_THRESHOLD = 4
 
   constructor(container: HTMLElement, callbacks: ThreeEngineCallbacks = {}) {
     this.callbacks = callbacks
@@ -139,9 +141,9 @@ export class ThreeEngine {
     this.orbit.enableDamping = true
     this.orbit.target.set(0, 1, 0)
     this.orbit.mouseButtons = {
-      LEFT: -1 as THREE.MOUSE,
+      LEFT: THREE.MOUSE.ROTATE,
       MIDDLE: THREE.MOUSE.PAN,
-      RIGHT: THREE.MOUSE.ROTATE,
+      RIGHT: THREE.MOUSE.PAN,
     }
 
     this.transform = new TransformControls(this.orbitCamera, this.renderer.domElement)
@@ -186,9 +188,11 @@ export class ThreeEngine {
     this.composer.addPass(this.fxaaPass)
     this.composer.addPass(new OutputPass())
 
-    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown)
-    this.renderer.domElement.addEventListener('dblclick', this.onDblClick)
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown, true)
     this.renderer.domElement.addEventListener('pointermove', this.onPointerMove)
+    window.addEventListener('pointerup', this.onPointerUp)
+    window.addEventListener('pointercancel', this.onPointerUp)
+    this.renderer.domElement.addEventListener('dblclick', this.onDblClick)
     this.loop()
   }
 
@@ -226,10 +230,35 @@ export class ThreeEngine {
 
   private onPointerDown = (ev: PointerEvent) => {
     if (ev.button !== 0) return
-    if (this.editEnabled && this.transform.dragging) return
-    const id = this.pickId(ev)
-    if (this.editEnabled) this.callbacks.onSelect?.(id)
-    else this.callbacks.onClick?.(id)
+    if (this.transform.dragging) return
+
+    const onGizmo = Boolean(this.transform.axis)
+    const id = onGizmo ? null : this.pickId(ev)
+    this.ptr = { x: ev.clientX, y: ev.clientY, id, moved: false }
+
+    if (!this.editEnabled) {
+      this.orbit.enabled = true
+      this.callbacks.onClick?.(id)
+      return
+    }
+
+    // 点到物体或 Gizmo：禁用轨道，避免拖动时带动视角
+    if (onGizmo || id) {
+      this.orbit.enabled = false
+      if (id) this.callbacks.onSelect?.(id)
+    } else {
+      // 空白处：左键拖动旋转
+      this.orbit.enabled = true
+    }
+  }
+
+  private onPointerUp = () => {
+    if (!this.ptr) return
+    if (this.editEnabled && !this.ptr.moved && !this.ptr.id && !this.transform.dragging) {
+      this.callbacks.onSelect?.(null)
+    }
+    this.ptr = null
+    if (!this.transform.dragging) this.orbit.enabled = true
   }
 
   private onDblClick = (ev: MouseEvent) => {
@@ -239,6 +268,11 @@ export class ThreeEngine {
   }
 
   private onPointerMove = (ev: PointerEvent) => {
+    if (this.ptr && !this.ptr.moved) {
+      const dx = ev.clientX - this.ptr.x
+      const dy = ev.clientY - this.ptr.y
+      if (dx * dx + dy * dy >= ThreeEngine.DRAG_THRESHOLD ** 2) this.ptr.moved = true
+    }
     if (this.editEnabled) return
     const id = this.pickId(ev)
     if (id === this.hoverId) return
@@ -297,9 +331,12 @@ export class ThreeEngine {
     this.grid.visible = enabled && this.wantGrid
     this.axes.visible = enabled && this.wantAxes
     this.ground.visible = enabled
-    this.orbit.mouseButtons = enabled
-      ? { LEFT: -1 as THREE.MOUSE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
-      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }
+    this.orbit.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: THREE.MOUSE.PAN,
+    }
+    this.orbit.enabled = true
     this.setHelperMeshesVisible(enabled)
   }
 
@@ -704,7 +741,9 @@ export class ThreeEngine {
   dispose() {
     this.disposed = true
     cancelAnimationFrame(this.animId)
-    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown)
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown, true)
+    window.removeEventListener('pointerup', this.onPointerUp)
+    window.removeEventListener('pointercancel', this.onPointerUp)
     this.renderer.domElement.removeEventListener('dblclick', this.onDblClick)
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove)
     this.advancedLayer.dispose()

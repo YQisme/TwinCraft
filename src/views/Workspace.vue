@@ -127,7 +127,7 @@ onUnmounted(() => {
           {{
             workspace.isPreview
               ? '预览 / 运行 · 数据已接入'
-              : '左键选择 · 右键旋转 · 中键平移 · 滚轮缩放'
+              : '左键选择 · 空白拖动旋转 · 中键/右键平移 · 滚轮缩放'
           }}
         </div>
         <div v-if="twin.alarms[0] && workspace.isPreview" class="alarm" :class="twin.alarms[0].level">
