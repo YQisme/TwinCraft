@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { onMounted, reactive } from 'vue'
 import { MODEL_LIBRARY } from '@/data/catalog'
 import { persistCurrentProject } from '@/services/project'
+import { thumbnailFromAsset, thumbnailFromLibraryId } from '@/services/thumbnail'
 import { useAssetStore } from '@/stores/assets'
 import { useSceneStore } from '@/stores/scene'
 
 const scene = useSceneStore()
 const assets = useAssetStore()
+const builtinThumbs = reactive<Record<string, string>>({})
 
 function addBuiltin(id: string) {
   scene.addLibraryModel(id)
@@ -35,6 +38,23 @@ function onDragFavorite(id: string, e: DragEvent) {
   e.dataTransfer?.setData('text/plain', `asset:${id}`)
   e.dataTransfer!.effectAllowed = 'copy'
 }
+
+onMounted(async () => {
+  for (const item of MODEL_LIBRARY) {
+    try {
+      builtinThumbs[item.id] = await thumbnailFromLibraryId(item.id)
+    } catch {
+      /* keep color fallback */
+    }
+  }
+  let changed = false
+  for (const item of assets.favorites) {
+    if (item.thumbnail) continue
+    const url = await thumbnailFromAsset(item.id, item.format)
+    if (url && assets.setThumbnail(item.id, url)) changed = true
+  }
+  if (changed) await persistCurrentProject()
+})
 </script>
 
 <template>
@@ -50,7 +70,8 @@ function onDragFavorite(id: string, e: DragEvent) {
         @click="addBuiltin(item.id)"
         @dragstart="onDragBuiltin(item.id, $event)"
       >
-        <span class="swatch" :style="{ background: item.color }" />
+        <img v-if="builtinThumbs[item.id]" class="thumb" :src="builtinThumbs[item.id]" :alt="item.name" />
+        <span v-else class="thumb" :style="{ background: item.color }" />
         <span class="name">{{ item.name }}</span>
         <span class="desc">{{ item.desc }}</span>
       </button>
@@ -66,7 +87,8 @@ function onDragFavorite(id: string, e: DragEvent) {
         @click="addFavorite(item.id)"
         @dragstart="onDragFavorite(item.id, $event)"
       >
-        <span class="swatch asset" />
+        <img v-if="item.thumbnail" class="thumb" :src="item.thumbnail" :alt="item.name" />
+        <span v-else class="thumb asset" />
         <span class="name">{{ item.name }}</span>
         <span class="desc">{{ (item.format || 'GLB').toUpperCase() }} · 来自素材库</span>
       </button>
@@ -100,25 +122,27 @@ function onDragFavorite(id: string, e: DragEvent) {
 }
 .card {
   text-align: left;
-  padding: 10px 8px;
+  padding: 8px;
   border-radius: 10px;
   background: var(--bg-1);
   border: 1px solid var(--border);
   display: grid;
-  gap: 2px;
+  gap: 4px;
   cursor: grab;
 }
 .card:hover {
   border-color: var(--border-strong);
   background: rgba(56, 189, 248, 0.08);
 }
-.swatch {
+.thumb {
   width: 100%;
-  height: 28px;
+  height: 72px;
   border-radius: 6px;
-  margin-bottom: 4px;
+  object-fit: cover;
+  background: #0b1220;
+  display: block;
 }
-.swatch.asset {
+.thumb.asset {
   background: linear-gradient(135deg, #0ea5e9, #334155);
 }
 .name {

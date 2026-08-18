@@ -87,9 +87,16 @@ export async function importLocalFile(
   })
 
   let triangleCount = Math.max(500, Math.round(file.size / 80))
+  let thumbnail: string | undefined
   try {
     const parsed = await parseModelBuffer(format, buffer.slice(0))
     triangleCount = Math.max(1, countTriangles(parsed))
+    try {
+      const { renderThumbnail } = await import('@/services/thumbnail')
+      thumbnail = await renderThumbnail(parsed)
+    } catch {
+      /* 预览图失败不影响导入 */
+    }
     parsed.traverse((child) => {
       const mesh = child as THREE.Mesh
       if (mesh.geometry) mesh.geometry.dispose()
@@ -120,6 +127,7 @@ export async function importLocalFile(
     nodeIds: [],
     assetId,
     lightweight,
+    thumbnail,
   }
 }
 

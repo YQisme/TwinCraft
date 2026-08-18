@@ -37,6 +37,7 @@ function mergeAssets(...lists: Array<AssetItem[] | undefined>): AssetItem[] {
         ...prev,
         ...item,
         favorite: item.favorite ?? prev?.favorite ?? false,
+        thumbnail: item.thumbnail || prev?.thumbnail,
       })
     }
   }

@@ -129,6 +129,7 @@ export interface AssetItem {
   size: number
   createdAt: number
   favorite?: boolean
+  thumbnail?: string
 }
 
 export interface ProjectFile {
@@ -155,6 +156,7 @@ export interface ImportResult {
   nodeIds: string[]
   assetId?: string
   lightweight?: LightweightReport
+  thumbnail?: string
 }
 
 export interface LightweightReport {

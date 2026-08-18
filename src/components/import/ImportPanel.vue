@@ -39,6 +39,7 @@ async function handleFiles(files: FileList | File[]) {
           kind: 'model',
           format: result.format,
           size: result.fileSize,
+          thumbnail: result.thumbnail,
         })
       }
       const node = result.assetId

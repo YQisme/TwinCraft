@@ -27,6 +27,7 @@ export const useAssetStore = defineStore('assets', () => {
       size: partial.size,
       createdAt: Date.now(),
       favorite: partial.favorite ?? false,
+      thumbnail: partial.thumbnail,
     }
     items.value.unshift(item)
     touch()
@@ -53,6 +54,13 @@ export const useAssetStore = defineStore('assets', () => {
     touch()
   }
 
+  function setThumbnail(id: string, url: string) {
+    const item = items.value.find((a) => a.id === id)
+    if (!item || item.thumbnail === url) return false
+    item.thumbnail = url
+    return true
+  }
+
   function removeAsset(id: string) {
     items.value = items.value.filter((a) => a.id !== id)
     void removeAssetBinary(id)
@@ -60,7 +68,7 @@ export const useAssetStore = defineStore('assets', () => {
   }
 
   function replaceAll(next: AssetItem[]) {
-    items.value = next.map((a) => ({ ...a, favorite: !!a.favorite }))
+    items.value = next.map((a) => ({ ...a, favorite: !!a.favorite, thumbnail: a.thumbnail }))
   }
 
   function clear() {
@@ -90,6 +98,7 @@ export const useAssetStore = defineStore('assets', () => {
     patchAsset,
     renameAsset,
     toggleFavorite,
+    setThumbnail,
     removeAsset,
     replaceAll,
     clear,

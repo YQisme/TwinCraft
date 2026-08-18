@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { SUPPORTED_FORMATS, importLocalFile } from '@/services/import'
 import { persistCurrentProject } from '@/services/project'
+import { thumbnailFromAsset } from '@/services/thumbnail'
 import { useAssetStore } from '@/stores/assets'
 import { useSceneStore } from '@/stores/scene'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -40,6 +41,7 @@ async function handleFiles(files: FileList | File[], replaceAssetId?: string) {
         name: result.name,
         format: result.format,
         size: result.fileSize,
+        thumbnail: result.thumbnail,
       })
       workspace.showToast('模型文件已更新')
     } else {
@@ -51,6 +53,7 @@ async function handleFiles(files: FileList | File[], replaceAssetId?: string) {
           kind: 'model',
           format: result.format,
           size: result.fileSize,
+          thumbnail: result.thumbnail,
         })
       }
       workspace.showToast(
@@ -126,6 +129,20 @@ function onDragStart(id: string, e: DragEvent) {
   e.dataTransfer!.effectAllowed = 'copy'
 }
 
+async function fillMissingThumbnails() {
+  let changed = false
+  for (const item of assets.models) {
+    if (item.thumbnail) continue
+    const url = await thumbnailFromAsset(item.id, item.format)
+    if (url && assets.setThumbnail(item.id, url)) changed = true
+  }
+  if (changed) await persistCurrentProject()
+}
+
+onMounted(() => {
+  void fillMissingThumbnails()
+})
+
 const kinds = [
   { kind: 'model', label: '模型', ready: true },
   { kind: 'texture', label: '纹理', ready: false },
@@ -182,6 +199,8 @@ const kinds = [
         draggable="true"
         @dragstart="onDragStart(item.id, $event)"
       >
+        <img v-if="item.thumbnail" class="thumb" :src="item.thumbnail" alt="" />
+        <div v-else class="thumb ph" />
         <div class="info">
           <input
             v-if="editingId === item.id"
@@ -276,6 +295,17 @@ const kinds = [
   background: var(--bg-1);
   border: 1px solid var(--border);
   cursor: grab;
+}
+.thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: #0b1220;
+  flex-shrink: 0;
+}
+.thumb.ph {
+  background: linear-gradient(135deg, #1e293b, #0ea5e9);
 }
 .info {
   min-width: 0;
