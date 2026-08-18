@@ -37,9 +37,9 @@ export function defaultLight(kind: LightKind): LightProps {
   return {
     kind,
     color: '#ffffff',
-    intensity: kind === 'directional' ? 1.2 : 2,
-    distance: kind === 'directional' ? 0 : 40,
-    angle: 0.45,
+    intensity: kind === 'directional' ? 1.8 : 2.4,
+    distance: kind === 'directional' ? 0 : 32,
+    angle: 0.55,
     penumbra: 0.25,
     castShadow: true,
   }
@@ -53,7 +53,7 @@ export function defaultSceneSettings(): SceneSettings {
   return {
     name: '未命名场景',
     ambientColor: '#8bb4ff',
-    ambientIntensity: 0.45,
+    ambientIntensity: 0.28,
     background: '#0b1220',
     skybox: 'industrial',
     skyboxSize: 400,
@@ -406,12 +406,12 @@ export const useSceneStore = defineStore('scene', () => {
   function addLight(kind: LightKind, position?: Vec3) {
     const pos =
       position ??
-      (kind === 'directional' ? vec3(6, 12, 4) : kind === 'spot' ? vec3(0, 8, 4) : vec3(0, 5, 0))
+      (kind === 'directional' ? vec3(8, 14, 6) : kind === 'spot' ? vec3(0, 8, 0) : vec3(0, 4.5, 0))
     return addNode({
       name: nextName(LIGHT_PREFIX[kind]),
       type: 'light',
       position: pos,
-      rotation: kind === 'directional' || kind === 'spot' ? vec3(-50, 20, 0) : vec3(),
+      rotation: kind === 'directional' ? vec3(-45, 30, 0) : vec3(),
       light: defaultLight(kind),
     })
   }

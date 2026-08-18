@@ -1,5 +1,44 @@
 import * as THREE from 'three'
-import type { MaterialProps, PrimitiveKind, SceneNode } from '@/types'
+import type { LightKind, LightProps, MaterialProps, PrimitiveKind, SceneNode } from '@/types'
+
+/** 编辑器强度是观感档位。Three r155+ 点光/聚光按 candela 衰减，直接填 1~2 几乎无效果。 */
+export function toPhysicalIntensity(kind: LightKind, intensity: number): number {
+  const v = Math.max(0, intensity)
+  if (kind === 'directional') return v
+  return v * 40
+}
+
+export function applyLightProps(root: THREE.Object3D, props: LightProps) {
+  root.traverse((child) => {
+    const light = child as THREE.Light
+    if (light.isLight) {
+      light.color.set(props.color)
+      light.intensity = toPhysicalIntensity(props.kind, props.intensity)
+      light.castShadow = props.castShadow
+      light.position.set(0, 0, 0)
+      if (light instanceof THREE.DirectionalLight || light instanceof THREE.SpotLight) {
+        light.target.position.set(0, -1, 0)
+      }
+      if (light instanceof THREE.PointLight || light instanceof THREE.SpotLight) {
+        light.distance = props.distance
+        light.decay = 2
+      }
+      if (light instanceof THREE.SpotLight) {
+        light.angle = props.angle
+        light.penumbra = props.penumbra
+      }
+    }
+    if (child.userData.lightTint && (child as THREE.Mesh).isMesh) {
+      const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial
+      if (mat?.color) mat.color.set(props.color)
+    }
+    if (child.userData.spotCone && (child as THREE.Mesh).isMesh) {
+      const h = 1.6
+      const t = Math.tan(props.angle)
+      child.scale.set(t * h, h, t * h)
+    }
+  })
+}
 
 export function applyStandardMaterial(
   mat: THREE.MeshStandardMaterial,
@@ -177,24 +216,31 @@ export function createGroupObject(node: SceneNode): THREE.Group {
   return group
 }
 
+function tintMat(color: string, extra?: THREE.MeshBasicMaterialParameters) {
+  return new THREE.MeshBasicMaterial({ color, toneMapped: false, ...extra })
+}
+
 export function createLightObject(node: SceneNode): THREE.Group {
   const group = new THREE.Group()
   const kind = node.light?.kind ?? 'point'
   const color = node.light?.color ?? '#ffffff'
-  const intensity = node.light?.intensity ?? 1
+  const intensity = toPhysicalIntensity(kind, node.light?.intensity ?? 1)
   let light: THREE.Light
 
   if (kind === 'directional') {
     const dir = new THREE.DirectionalLight(color, intensity)
+    dir.position.set(0, 0, 0)
+    dir.target.position.set(0, -1, 0)
     dir.castShadow = node.light?.castShadow ?? true
     dir.shadow.mapSize.set(2048, 2048)
+    dir.shadow.bias = -0.0002
+    dir.shadow.normalBias = 0.04
     dir.shadow.camera.near = 0.5
-    dir.shadow.camera.far = 80
-    dir.shadow.camera.left = -20
-    dir.shadow.camera.right = 20
-    dir.shadow.camera.top = 20
-    dir.shadow.camera.bottom = -20
-    dir.target.position.set(0, -12, 0)
+    dir.shadow.camera.far = 120
+    dir.shadow.camera.left = -30
+    dir.shadow.camera.right = 30
+    dir.shadow.camera.top = 30
+    dir.shadow.camera.bottom = -30
     group.add(dir)
     group.add(dir.target)
     light = dir
@@ -202,29 +248,64 @@ export function createLightObject(node: SceneNode): THREE.Group {
     const spot = new THREE.SpotLight(
       color,
       intensity,
-      node.light?.distance ?? 40,
-      node.light?.angle ?? 0.45,
+      node.light?.distance ?? 32,
+      node.light?.angle ?? 0.55,
       node.light?.penumbra ?? 0.25,
+      2,
     )
+    spot.position.set(0, 0, 0)
+    spot.target.position.set(0, -1, 0)
     spot.castShadow = node.light?.castShadow ?? true
-    spot.target.position.set(0, -8, 0)
+    spot.shadow.bias = -0.0002
+    spot.shadow.normalBias = 0.04
     group.add(spot)
     group.add(spot.target)
     light = spot
   } else {
-    const point = new THREE.PointLight(color, intensity, node.light?.distance ?? 40)
+    const point = new THREE.PointLight(color, intensity, node.light?.distance ?? 32, 2)
+    point.position.set(0, 0, 0)
     point.castShadow = node.light?.castShadow ?? true
+    point.shadow.bias = -0.0002
     group.add(point)
     light = point
   }
 
   light.userData.role = 'light'
-  const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.18, 16, 16),
-    new THREE.MeshBasicMaterial({ color }),
-  )
+
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), tintMat(color))
   bulb.userData.helper = true
+  bulb.userData.lightTint = true
   group.add(bulb)
+
+  if (kind === 'directional' || kind === 'spot') {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8), tintMat(color))
+    shaft.position.y = -0.55
+    shaft.userData.helper = true
+    shaft.userData.lightTint = true
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.28, 12), tintMat(color))
+    arrow.position.y = -1.1
+    arrow.rotation.x = Math.PI
+    arrow.userData.helper = true
+    arrow.userData.lightTint = true
+    group.add(shaft, arrow)
+  }
+
+  if (kind === 'spot') {
+    const h = 1.6
+    const angle = node.light?.angle ?? 0.55
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(1, 1, 20, 1, true),
+      tintMat(color, { wireframe: true, transparent: true, opacity: 0.32, depthWrite: false }),
+    )
+    cone.rotation.x = Math.PI
+    cone.position.y = -h / 2
+    cone.scale.set(Math.tan(angle) * h, h, Math.tan(angle) * h)
+    cone.userData.helper = true
+    cone.userData.lightTint = true
+    cone.userData.spotCone = true
+    group.add(cone)
+  }
+
   group.userData.nodeId = node.id
   group.userData.lightKind = kind
   return group

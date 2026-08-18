@@ -8,6 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { SceneNode, SceneSettings, TransformMode, Vec3 } from '@/types'
 import type { AdvancedProject, PerfSnapshot } from '@/types/advanced'
 import { getModelBuffer } from '@/services/modelCache'
@@ -15,6 +16,7 @@ import { restoreAssetBinary } from '@/services/persistence'
 import { parseModelBuffer } from '@/services/import'
 import { AdvancedLayer } from './advancedLayer'
 import {
+  applyLightProps,
   applyStandardMaterial,
   attachLod,
   createCameraObject,
@@ -75,6 +77,8 @@ export class ThreeEngine {
   private sky: THREE.Mesh | null = null
   private ambient: THREE.AmbientLight
   private hemi: THREE.HemisphereLight
+  private pmrem: THREE.PMREMGenerator
+  private envRT: THREE.WebGLRenderTarget | null = null
   private callbacks: ThreeEngineCallbacks = {}
   private syncing = false
   private editEnabled = true
@@ -117,25 +121,38 @@ export class ThreeEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.renderer.setSize(w, h)
     this.renderer.setClearColor(0x0b1220, 1)
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     container.appendChild(this.renderer.domElement)
 
-    this.ambient = new THREE.AmbientLight(0x8bb4ff, 0.45)
-    this.hemi = new THREE.HemisphereLight(0x9ecbff, 0x1e293b, 0.35)
+    this.pmrem = new THREE.PMREMGenerator(this.renderer)
+    const envScene = new RoomEnvironment()
+    this.envRT = this.pmrem.fromScene(envScene, 0.04)
+    this.scene.environment = this.envRT.texture
+    this.scene.environmentIntensity = 0.35
+    envScene.dispose()
+
+    this.ambient = new THREE.AmbientLight(0x8bb4ff, 0.28)
+    this.hemi = new THREE.HemisphereLight(0x9ecbff, 0x1e293b, 0.22)
     this.scene.add(this.ambient, this.hemi, this.root)
 
     this.grid = new THREE.GridHelper(60, 60, 0x334155, 0x1e293b)
     this.axes = new THREE.AxesHelper(3)
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      new THREE.ShadowMaterial({ opacity: 0.28 }),
+      new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.92,
+        metalness: 0.04,
+        envMapIntensity: 0.15,
+      }),
     )
     this.ground.rotation.x = -Math.PI / 2
     this.ground.receiveShadow = true
-    this.ground.position.y = 0.001
+    this.ground.position.y = -0.01
     this.scene.add(this.grid, this.axes, this.ground)
 
     this.orbit = new OrbitControls(this.orbitCamera, this.renderer.domElement)
@@ -355,7 +372,9 @@ export class ThreeEngine {
     this.activeCameraId = settings.activeCameraId
     this.ambient.color.set(settings.ambientColor)
     this.ambient.intensity = settings.ambientIntensity
-    this.hemi.intensity = 0.25 * settings.skyboxIntensity
+    this.hemi.intensity = 0.18 * settings.skyboxIntensity
+    this.scene.environmentIntensity = 0.18 + settings.skyboxIntensity * 0.22
+    this.scene.environmentRotation.set(0, THREE.MathUtils.degToRad(settings.skyboxRotation), 0)
     this.renderer.setClearColor(settings.background, 1)
     this.renderer.toneMappingExposure = 0.85 + settings.skyboxIntensity * 0.3
 
@@ -654,20 +673,7 @@ export class ThreeEngine {
     }
 
     if (node.type === 'light' && node.light) {
-      obj.traverse((child) => {
-        const light = child as THREE.Light
-        if (!(light as THREE.Light).isLight) return
-        light.color.set(node.light!.color)
-        light.intensity = node.light!.intensity
-        light.castShadow = node.light!.castShadow
-        if (light instanceof THREE.PointLight || light instanceof THREE.SpotLight) {
-          light.distance = node.light!.distance
-        }
-        if (light instanceof THREE.SpotLight) {
-          light.angle = node.light!.angle
-          light.penumbra = node.light!.penumbra
-        }
-      })
+      applyLightProps(obj, node.light)
     }
 
     if (node.type === 'camera' && node.camera) {
@@ -755,6 +761,8 @@ export class ThreeEngine {
     this.transform.dispose()
     this.orbit.dispose()
     this.composer.dispose()
+    this.envRT?.dispose()
+    this.pmrem.dispose()
     this.renderer.dispose()
     this.renderer.domElement.remove()
     this.meshMap.clear()

@@ -12,7 +12,7 @@ function add(kind: LightKind) {
 
 <template>
   <div class="lib">
-    <p class="hint">第一阶段支持平行光、点光源、聚光灯。环境光在右侧场景参数中调节。</p>
+    <p class="hint">平行光、点光源、聚光灯会真实照亮模型和地面。平行光/聚光灯沿箭头方向照射，可用旋转工具对准目标。环境光在右侧场景参数中调节。</p>
     <button v-for="item in LIGHT_PRESETS" :key="item.kind" class="card" @click="add(item.kind)">
       <div class="name">{{ item.name }}</div>
       <div class="desc">{{ item.desc }}</div>

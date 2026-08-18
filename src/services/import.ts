@@ -35,6 +35,16 @@ export const SUPPORTED_FORMATS: Array<{
 
 export const PHASE1_FORMATS: ImportFormat[] = ['glb', 'gltf', 'obj']
 
+export function prepareModelLighting(root: THREE.Object3D) {
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    if (!mesh.isMesh || !mesh.geometry) return
+    if (!mesh.geometry.getAttribute('normal')) mesh.geometry.computeVertexNormals()
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+  })
+}
+
 export function countTriangles(root: THREE.Object3D): number {
   let tris = 0
   root.traverse((child) => {
@@ -56,6 +66,7 @@ export async function parseModelBuffer(
     const gltf = await loader.parseAsync(buffer, '')
     const group = new THREE.Group()
     group.add(gltf.scene)
+    prepareModelLighting(group)
     return group
   }
   if (format === 'obj') {
@@ -63,6 +74,7 @@ export async function parseModelBuffer(
     const parsed = new OBJLoader().parse(text)
     const group = new THREE.Group()
     group.add(parsed)
+    prepareModelLighting(group)
     return group
   }
   throw new Error(`第一阶段暂不解析 ${format.toUpperCase()}，请使用 GLB / GLTF / OBJ`)

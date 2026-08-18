@@ -232,22 +232,24 @@ const bindHint = '{{Temperature}}'
       <template v-if="selectedNode.light">
         <div class="section">灯光</div>
         <div class="field">
-          <label>颜色 / 强度</label>
-          <div class="inline">
-            <input type="color" :value="selectedNode.light.color" @input="scene.updateLight(selectedNode.id, { color: ($event.target as HTMLInputElement).value })" />
-            <input type="number" step="0.1" :value="selectedNode.light.intensity" @change="scene.updateLight(selectedNode.id, { intensity: num($event) })" />
-          </div>
+          <label>颜色</label>
+          <input type="color" :value="selectedNode.light.color" @input="scene.updateLight(selectedNode.id, { color: ($event.target as HTMLInputElement).value })" />
+        </div>
+        <div class="field">
+          <label>强度 {{ selectedNode.light.intensity.toFixed(1) }}</label>
+          <input type="range" min="0" max="10" step="0.1" :value="selectedNode.light.intensity" @input="scene.updateLight(selectedNode.id, { intensity: num($event) })" />
         </div>
         <div v-if="selectedNode.light.kind !== 'directional'" class="field">
-          <label>范围</label>
-          <input type="number" :value="selectedNode.light.distance" @change="scene.updateLight(selectedNode.id, { distance: num($event) })" />
+          <label>范围 {{ selectedNode.light.distance }}</label>
+          <input type="range" min="1" max="80" step="1" :value="selectedNode.light.distance" @input="scene.updateLight(selectedNode.id, { distance: num($event) })" />
         </div>
         <div v-if="selectedNode.light.kind === 'spot'" class="field">
-          <label>角度 / 半影</label>
-          <div class="vec3-row" style="grid-template-columns: 1fr 1fr">
-            <input type="number" step="0.05" :value="selectedNode.light.angle" @change="scene.updateLight(selectedNode.id, { angle: num($event) })" />
-            <input type="number" step="0.05" :value="selectedNode.light.penumbra" @change="scene.updateLight(selectedNode.id, { penumbra: num($event) })" />
-          </div>
+          <label>角度 {{ selectedNode.light.angle.toFixed(2) }}</label>
+          <input type="range" min="0.05" max="1.4" step="0.01" :value="selectedNode.light.angle" @input="scene.updateLight(selectedNode.id, { angle: num($event) })" />
+        </div>
+        <div v-if="selectedNode.light.kind === 'spot'" class="field">
+          <label>半影 {{ selectedNode.light.penumbra.toFixed(2) }}</label>
+          <input type="range" min="0" max="1" step="0.01" :value="selectedNode.light.penumbra" @input="scene.updateLight(selectedNode.id, { penumbra: num($event) })" />
         </div>
         <label class="check">
           <input type="checkbox" :checked="selectedNode.light.castShadow" @change="scene.updateLight(selectedNode.id, { castShadow: !selectedNode.light!.castShadow })" />
