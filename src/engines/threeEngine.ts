@@ -11,6 +11,7 @@ import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import type { SceneNode, SceneSettings, TransformMode, Vec3 } from '@/types'
 import type { AdvancedProject, PerfSnapshot } from '@/types/advanced'
 import { getModelBuffer } from '@/services/modelCache'
+import { restoreAssetBinary } from '@/services/persistence'
 import { parseModelBuffer } from '@/services/import'
 import { AdvancedLayer } from './advancedLayer'
 import {
@@ -704,23 +705,27 @@ export class ThreeEngine {
     if (!node.assetId) return
     if (group.userData.modelLoaded === node.assetId) return
     if (this.loadingIds.has(node.id)) return
-    const buffer = getModelBuffer(node.assetId)
-    if (!buffer) return
     this.loadingIds.add(node.id)
     try {
+      const buffer =
+        getModelBuffer(node.assetId) ?? (await restoreAssetBinary(node.assetId))
+      if (!buffer) return
+      if (this.disposed || !this.meshMap.has(node.id)) return
       const format = (node.meta?.format as 'glb' | 'gltf' | 'obj') || 'glb'
       const model = await parseModelBuffer(format, buffer.slice(0))
-      const leftovers = [...group.children]
+      const current = this.meshMap.get(node.id) as THREE.Group | undefined
+      if (!current || current.userData.modelLoaded === node.assetId) return
+      const leftovers = [...current.children]
       for (const child of leftovers) {
-        group.remove(child)
+        current.remove(child)
         this.disposeObject(child)
       }
-      group.add(model)
-      stampNodeId(group, node.id)
-      group.userData.modelLoaded = node.assetId
-      group.userData.placeholder = false
-      group.userData.hasLod = false
-      attachLod(group)
+      current.add(model)
+      stampNodeId(current, node.id)
+      current.userData.modelLoaded = node.assetId
+      current.userData.placeholder = false
+      current.userData.hasLod = false
+      attachLod(current)
     } catch (err) {
       console.warn('模型解析失败', err)
     } finally {

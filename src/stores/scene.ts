@@ -500,7 +500,7 @@ export const useSceneStore = defineStore('scene', () => {
       settings: JSON.parse(JSON.stringify(settings.value)) as SceneSettings,
       nodes: JSON.parse(JSON.stringify(nodes.value)) as Record<string, SceneNode>,
       rootIds: [...rootIds.value],
-      assets,
+      assets: JSON.parse(JSON.stringify(assets ?? [])) as ProjectFile['assets'],
     }
   }
 

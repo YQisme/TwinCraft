@@ -7,6 +7,7 @@ import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
 import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useAssetStore } from '@/stores/assets'
 import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
 
@@ -114,7 +115,23 @@ function onDrop(e: DragEvent) {
     | 'plane'
     | 'cone'
     | ''
+  const assetId =
+    e.dataTransfer?.getData('application/x-dt-asset') ||
+    (text.startsWith('asset:') ? text.slice(6) : '')
   if (libraryId) scene.addLibraryModel(libraryId, pos)
+  else if (assetId) {
+    const asset = useAssetStore().items.find((a) => a.id === assetId)
+    if (asset) {
+      scene.addImportedModel({
+        name: asset.name,
+        assetId: asset.id,
+        sourceFile: asset.name,
+        triangleCount: 0,
+        format: asset.format ?? 'glb',
+        position: pos,
+      })
+    }
+  }
   else if (primitive) scene.addPrimitive(primitive, pos)
 }
 

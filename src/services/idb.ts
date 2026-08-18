@@ -18,7 +18,7 @@ export async function idbPut(id: string, data: ArrayBuffer): Promise<void> {
   const db = await openDB()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).put(data, id)
+    tx.objectStore(STORE).put(new Uint8Array(data), id)
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
@@ -27,14 +27,40 @@ export async function idbPut(id: string, data: ArrayBuffer): Promise<void> {
 
 export async function idbGet(id: string): Promise<ArrayBuffer | undefined> {
   const db = await openDB()
-  const data = await new Promise<ArrayBuffer | undefined>((resolve, reject) => {
+  const data = await new Promise<unknown>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly')
     const req = tx.objectStore(STORE).get(id)
-    req.onsuccess = () => resolve(req.result as ArrayBuffer | undefined)
+    req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
   db.close()
-  return data
+  return toArrayBuffer(data)
+}
+
+export async function idbListIds(): Promise<string[]> {
+  const db = await openDB()
+  const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly')
+    const req = tx.objectStore(STORE).getAllKeys()
+    req.onsuccess = () => resolve(req.result ?? [])
+    req.onerror = () => reject(req.error)
+  })
+  db.close()
+  return keys.map(String)
+}
+
+export async function toArrayBuffer(data: unknown): Promise<ArrayBuffer | undefined> {
+  if (!data) return undefined
+  if (data instanceof ArrayBuffer) return data.byteLength ? data : undefined
+  if (ArrayBuffer.isView(data)) {
+    const view = data as ArrayBufferView
+    return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength)
+  }
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    const buf = await data.arrayBuffer()
+    return buf.byteLength ? buf : undefined
+  }
+  return undefined
 }
 
 export async function idbDelete(id: string): Promise<void> {

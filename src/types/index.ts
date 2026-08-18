@@ -128,6 +128,7 @@ export interface AssetItem {
   mime?: string
   size: number
   createdAt: number
+  favorite?: boolean
 }
 
 export interface ProjectFile {

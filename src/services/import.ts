@@ -70,7 +70,7 @@ export async function parseModelBuffer(
 
 export async function importLocalFile(
   file: File,
-  options: { autoLightweight?: boolean } = { autoLightweight: true },
+  options: { autoLightweight?: boolean; assetId?: string } = { autoLightweight: true },
 ): Promise<ImportResult> {
   const format = detectFormat(file.name)
   if (!format) throw new Error(`不支持的格式：${file.name}`)
@@ -79,8 +79,12 @@ export async function importLocalFile(
   }
 
   const buffer = await file.arrayBuffer()
-  const assetId = uuid()
-  await persistAssetBinary(assetId, buffer)
+  const assetId = options.assetId || uuid()
+  await persistAssetBinary(assetId, buffer, {
+    name: file.name,
+    format,
+    mime: format === 'glb' ? 'model/gltf-binary' : format === 'gltf' ? 'model/gltf+json' : 'text/plain',
+  })
 
   let triangleCount = Math.max(500, Math.round(file.size / 80))
   try {

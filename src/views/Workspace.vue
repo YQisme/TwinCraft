@@ -60,7 +60,9 @@ function onKey(e: KeyboardEvent) {
   const ctrl = e.ctrlKey || e.metaKey
   if (ctrl && e.key.toLowerCase() === 's') {
     e.preventDefault()
-    void persistCurrentProject().then(() => workspace.showToast('场景已保存'))
+    void persistCurrentProject().then((result) =>
+      workspace.showToast(result.remote ? '场景和模型已保存到后台数据库' : '后台未连接，已保存到本机'),
+    )
     return
   }
   if (!workspace.isEdit) return
@@ -84,9 +86,20 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+function flushSave() {
+  if (!scene.dirty || workspace.readOnly || twin.running) return
+  window.clearTimeout(saveTimer)
+  void persistCurrentProject()
+}
+
+function onPageHide() {
+  flushSave()
+}
+
 onMounted(async () => {
   const restored = await restoreLastProject()
   if (!restored && !Object.keys(scene.nodes).length) scene.seedDefault()
+  getViewer()?.syncNodes(scene.nodes, workspace.isEdit ? scene.selectedId : null)
   if (advanced.state.role === 'viewer') {
     workspace.readOnly = true
     workspace.setMode('preview')
@@ -94,11 +107,16 @@ onMounted(async () => {
     workspace.readOnly = false
   }
   window.addEventListener('keydown', onKey)
+  window.addEventListener('pagehide', onPageHide)
+  window.addEventListener('beforeunload', onPageHide)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
+  window.removeEventListener('pagehide', onPageHide)
+  window.removeEventListener('beforeunload', onPageHide)
   window.clearTimeout(saveTimer)
+  flushSave()
   stopTwinRuntime(false)
 })
 </script>

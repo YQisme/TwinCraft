@@ -7,6 +7,9 @@ dist
 dist-ssr
 *.tsbuildinfo
 
+# Backend SQLite
+server/data
+
 # Vite
 .vite
 *.local

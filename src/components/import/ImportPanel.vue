@@ -5,12 +5,15 @@ import {
   importDemoAsset,
   importLocalFile,
 } from '@/services/import'
+import { persistCurrentProject } from '@/services/project'
 import { formatBytes, formatPercent } from '@/services/lightweight'
+import { useAssetStore } from '@/stores/assets'
 import { useSceneStore } from '@/stores/scene'
 import { useCollabStore } from '@/stores/collab'
 import type { ImportFormat, LightweightReport } from '@/types'
 
 const scene = useSceneStore()
+const assets = useAssetStore()
 const collab = useCollabStore()
 
 const importing = ref(false)
@@ -29,6 +32,15 @@ async function handleFiles(files: FileList | File[]) {
   try {
     for (const file of list) {
       const result = await importLocalFile(file, { autoLightweight: autoLightweight.value })
+      if (result.assetId) {
+        assets.addAsset({
+          id: result.assetId,
+          name: result.name,
+          kind: 'model',
+          format: result.format,
+          size: result.fileSize,
+        })
+      }
       const node = result.assetId
         ? scene.addImportedModel({
             name: result.name,
@@ -51,6 +63,7 @@ async function handleFiles(files: FileList | File[]) {
         compression: result.lightweight?.compressionRatio,
       })
     }
+    await persistCurrentProject()
     statusMsg.value = '导入完成'
   } catch (e) {
     statusMsg.value = e instanceof Error ? e.message : '导入失败'

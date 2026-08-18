@@ -11,8 +11,9 @@ import {
   readFileAsText,
   saveProjectLocal,
 } from '@/services/persistence'
-import { emptyTwinProject, type ProjectFile } from '@/types'
+import { emptyTwinProject, type AssetItem, type ProjectFile, type SceneNode } from '@/types'
 import { getViewer } from '@/engines/viewerBridge'
+import { fetchProject, isBackendOnline, pingBackend, saveProjectRemote } from '@/services/api'
 
 function packProject(): ProjectFile {
   const scene = useSceneStore()
@@ -26,6 +27,45 @@ function packProject(): ProjectFile {
   }
 }
 
+function mergeAssets(...lists: Array<AssetItem[] | undefined>): AssetItem[] {
+  const map = new Map<string, AssetItem>()
+  for (const list of lists) {
+    for (const item of list ?? []) {
+      if (!item?.id) continue
+      const prev = map.get(item.id)
+      map.set(item.id, {
+        ...prev,
+        ...item,
+        favorite: item.favorite ?? prev?.favorite ?? false,
+      })
+    }
+  }
+  return [...map.values()]
+}
+
+function importedCount(project: ProjectFile | null) {
+  if (!project) return 0
+  return Object.values(project.nodes ?? {}).filter((n: SceneNode) => !!n.assetId).length
+}
+
+function chooseProject(remote: ProjectFile | null, local: ProjectFile | null) {
+  if (!remote) return local
+  if (!local) return remote
+  const remoteImported = importedCount(remote)
+  const localImported = importedCount(local)
+  if (localImported > remoteImported) return local
+  if (remoteImported > localImported) return remote
+  const remoteAssets = remote.assets?.length ?? 0
+  const localAssets = local.assets?.length ?? 0
+  if (localAssets > remoteAssets) return local
+  if (remoteAssets > localAssets) return remote
+  const remoteNodes = Object.keys(remote.nodes ?? {}).length
+  const localNodes = Object.keys(local.nodes ?? {}).length
+  if (localNodes > remoteNodes) return local
+  if (remoteNodes > localNodes) return remote
+  return (remote.savedAt ?? 0) >= (local.savedAt ?? 0) ? remote : local
+}
+
 function applyFullProject(project: ProjectFile) {
   const scene = useSceneStore()
   const assets = useAssetStore()
@@ -37,19 +77,34 @@ function applyFullProject(project: ProjectFile) {
   advanced.applyProject(project.advanced)
 }
 
+function syncBackendFlag() {
+  useWorkspaceStore().backendOnline = isBackendOnline()
+}
+
 export async function persistCurrentProject() {
   const scene = useSceneStore()
   const project = packProject()
   saveProjectLocal(project)
+  const remote = await saveProjectRemote(project)
+  syncBackendFlag()
   scene.dirty = false
-  return project
+  return { project, remote }
 }
 
 export async function restoreLastProject(): Promise<boolean> {
-  const project = loadProjectLocal()
+  await pingBackend()
+  syncBackendFlag()
+  const remote = await fetchProject()
+  const local = loadProjectLocal()
+  const project = chooseProject(remote, local)
   if (!project) return false
+  project.assets = mergeAssets(project.assets, remote?.assets, local?.assets)
   await hydrateProjectAssets(project)
   applyFullProject(project)
+  const packed = packProject()
+  saveProjectLocal(packed)
+  if (isBackendOnline()) await saveProjectRemote(packed)
+  syncBackendFlag()
   return true
 }
 
@@ -68,10 +123,10 @@ export async function importProjectFile(file: File) {
   if (!project?.nodes || !project.rootIds) throw new Error('无效的场景文件')
   await hydrateProjectAssets(project)
   applyFullProject(project)
-  saveProjectLocal(packProject())
+  await persistCurrentProject()
 }
 
-export function newProject() {
+export async function newProject() {
   const assets = useAssetStore()
   const twin = useTwinStore()
   const advanced = useAdvancedStore()
@@ -79,7 +134,7 @@ export function newProject() {
   twin.reset()
   advanced.reset()
   useSceneStore().seedDefault()
-  saveProjectLocal(packProject())
+  await persistCurrentProject()
 }
 
 export function loadEmptyScene() {

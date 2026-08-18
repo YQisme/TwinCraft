@@ -1,16 +1,38 @@
 <script setup lang="ts">
 import { MODEL_LIBRARY } from '@/data/catalog'
+import { persistCurrentProject } from '@/services/project'
+import { useAssetStore } from '@/stores/assets'
 import { useSceneStore } from '@/stores/scene'
 
 const scene = useSceneStore()
+const assets = useAssetStore()
 
-function add(id: string) {
+function addBuiltin(id: string) {
   scene.addLibraryModel(id)
 }
 
-function onDragStart(id: string, e: DragEvent) {
+function onDragBuiltin(id: string, e: DragEvent) {
   e.dataTransfer?.setData('application/x-dt-library', id)
   e.dataTransfer?.setData('text/plain', `library:${id}`)
+  e.dataTransfer!.effectAllowed = 'copy'
+}
+
+async function addFavorite(assetId: string) {
+  const asset = assets.items.find((a) => a.id === assetId)
+  if (!asset) return
+  scene.addImportedModel({
+    name: asset.name,
+    assetId: asset.id,
+    sourceFile: asset.name,
+    triangleCount: 0,
+    format: asset.format ?? 'glb',
+  })
+  await persistCurrentProject()
+}
+
+function onDragFavorite(id: string, e: DragEvent) {
+  e.dataTransfer?.setData('application/x-dt-asset', id)
+  e.dataTransfer?.setData('text/plain', `asset:${id}`)
   e.dataTransfer!.effectAllowed = 'copy'
 }
 </script>
@@ -25,14 +47,31 @@ function onDragStart(id: string, e: DragEvent) {
         :key="item.id"
         class="card"
         draggable="true"
-        @click="add(item.id)"
-        @dragstart="onDragStart(item.id, $event)"
+        @click="addBuiltin(item.id)"
+        @dragstart="onDragBuiltin(item.id, $event)"
       >
         <span class="swatch" :style="{ background: item.color }" />
         <span class="name">{{ item.name }}</span>
         <span class="desc">{{ item.desc }}</span>
       </button>
     </div>
+
+    <div class="group-title extra">常用素材</div>
+    <div v-if="assets.favorites.length" class="grid">
+      <button
+        v-for="item in assets.favorites"
+        :key="item.id"
+        class="card"
+        draggable="true"
+        @click="addFavorite(item.id)"
+        @dragstart="onDragFavorite(item.id, $event)"
+      >
+        <span class="swatch asset" />
+        <span class="name">{{ item.name }}</span>
+        <span class="desc">{{ (item.format || 'GLB').toUpperCase() }} · 来自素材库</span>
+      </button>
+    </div>
+    <p v-else class="empty">在素材库点 ★ 设为常用后，会显示在这里</p>
   </div>
 </template>
 
@@ -50,6 +89,9 @@ function onDragStart(id: string, e: DragEvent) {
   color: var(--primary);
   margin-bottom: 8px;
   font-weight: 600;
+}
+.group-title.extra {
+  margin-top: 14px;
 }
 .grid {
   display: grid;
@@ -76,12 +118,19 @@ function onDragStart(id: string, e: DragEvent) {
   border-radius: 6px;
   margin-bottom: 4px;
 }
+.swatch.asset {
+  background: linear-gradient(135deg, #0ea5e9, #334155);
+}
 .name {
   font-size: 12px;
   font-weight: 600;
 }
 .desc {
   font-size: 10px;
+  color: var(--text-dim);
+}
+.empty {
+  font-size: 11px;
   color: var(--text-dim);
 }
 </style>

@@ -1,8 +1,15 @@
 import type { AssetItem, ProjectFile, SceneSnapshot } from '@/types'
-import { idbGet, idbPut } from './idb'
-import { getModelBuffer, setModelBuffer } from './modelCache'
+import { idbDelete, idbGet, idbListIds, idbPut } from './idb'
+import { cloneBuffer, deleteModelBuffer, getModelBuffer, setModelBuffer } from './modelCache'
+import { deleteRemoteAsset, downloadAsset, listRemoteAssets, uploadAsset } from './api'
 
 const SCENE_KEY = 'dt-editor-scene-v1'
+
+export type AssetBinaryMeta = {
+  name?: string
+  format?: string
+  mime?: string
+}
 
 function bufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer)
@@ -21,9 +28,11 @@ function base64ToBuffer(base64: string): ArrayBuffer {
   return bytes.buffer
 }
 
-export async function persistAssetBinary(id: string, data: ArrayBuffer) {
-  setModelBuffer(id, data)
-  await idbPut(id, data)
+export async function persistAssetBinary(id: string, data: ArrayBuffer, meta?: AssetBinaryMeta) {
+  const copy = cloneBuffer(data)
+  setModelBuffer(id, copy)
+  await idbPut(id, copy.slice(0))
+  await uploadAsset(id, copy.slice(0), meta)
 }
 
 export async function restoreAssetBinary(id: string): Promise<ArrayBuffer | undefined> {
@@ -34,7 +43,19 @@ export async function restoreAssetBinary(id: string): Promise<ArrayBuffer | unde
     setModelBuffer(id, stored)
     return stored
   }
+  const remote = await downloadAsset(id)
+  if (remote) {
+    setModelBuffer(id, remote)
+    await idbPut(id, remote.slice(0))
+    return remote
+  }
   return undefined
+}
+
+export async function removeAssetBinary(id: string) {
+  deleteModelBuffer(id)
+  await idbDelete(id)
+  await deleteRemoteAsset(id)
 }
 
 export function saveProjectLocal(project: ProjectFile) {
@@ -56,12 +77,54 @@ export function loadProjectLocal(): ProjectFile | null {
 }
 
 export async function hydrateProjectAssets(project: ProjectFile) {
-  for (const asset of project.assets) {
-    if (project.assetData?.[asset.id]) {
-      await persistAssetBinary(asset.id, base64ToBuffer(project.assetData[asset.id]))
+  const remoteItems = await listRemoteAssets()
+  const localIds = await idbListIds().catch(() => [] as string[])
+  const ids = new Set<string>()
+  for (const asset of project.assets ?? []) ids.add(asset.id)
+  for (const node of Object.values(project.nodes ?? {})) {
+    if (node.assetId) ids.add(node.assetId)
+  }
+  for (const item of remoteItems) ids.add(item.id)
+  for (const id of localIds) ids.add(id)
+
+  const byId = new Map((project.assets ?? []).map((a) => [a.id, { ...a }]))
+  for (const item of remoteItems) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, {
+        id: item.id,
+        name: item.name || item.id,
+        kind: 'model',
+        format: item.format,
+        mime: item.mime,
+        size: item.size ?? 0,
+        createdAt: Date.now(),
+      })
+    }
+  }
+  for (const id of ids) {
+    if (!byId.has(id)) {
+      byId.set(id, {
+        id,
+        name: id,
+        kind: 'model',
+        size: 0,
+        createdAt: Date.now(),
+      })
+    }
+  }
+  project.assets = [...byId.values()]
+
+  for (const id of ids) {
+    if (project.assetData?.[id]) {
+      const asset = byId.get(id)
+      await persistAssetBinary(id, base64ToBuffer(project.assetData[id]), {
+        name: asset?.name,
+        format: asset?.format,
+        mime: asset?.mime,
+      })
       continue
     }
-    await restoreAssetBinary(asset.id)
+    await restoreAssetBinary(id)
   }
 }
 

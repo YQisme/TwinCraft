@@ -38,8 +38,8 @@ function switchMode(mode: AppMode) {
 }
 
 async function save() {
-  await persistCurrentProject()
-  workspace.showToast('场景已保存到本地')
+  const result = await persistCurrentProject()
+  workspace.showToast(result.remote ? '场景和模型已保存到后台数据库' : '后台未连接，已保存到本机')
   fileOpen.value = false
 }
 
@@ -57,9 +57,9 @@ async function onOpenFile(e: Event) {
   }
 }
 
-function createNew() {
+async function createNew() {
   if (scene.dirty && !window.confirm('当前场景未保存，确定新建？')) return
-  newProject()
+  await newProject()
   workspace.showToast('已新建场景')
   fileOpen.value = false
 }

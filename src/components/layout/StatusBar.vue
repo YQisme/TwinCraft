@@ -17,6 +17,7 @@ const statusText = computed(() => {
     `变量 ${twin.variables.length}`,
     `事件 ${twin.events.length}`,
     twin.running ? 'DataAdapter ON' : 'DataAdapter OFF',
+    workspace.backendOnline ? '后台 SQLite 已连接' : '后台离线 · 仅本机',
     advanced.lod.enabled ? 'LOD ON' : 'LOD OFF',
     advanced.tiles.enabled ? `瓦片 ${advanced.stats.tilesLoaded}/${advanced.stats.tilesTotal}` : 'Tiles OFF',
   ].join('  ·  ')

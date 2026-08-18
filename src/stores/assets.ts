@@ -2,8 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { v4 as uuid } from 'uuid'
 import type { AssetItem, AssetKind } from '@/types'
-import { deleteModelBuffer } from '@/services/modelCache'
-import { idbDelete } from '@/services/idb'
+import { removeAssetBinary } from '@/services/persistence'
+import { useSceneStore } from '@/stores/scene'
 
 export const useAssetStore = defineStore('assets', () => {
   const items = ref<AssetItem[]>([])
@@ -11,6 +11,11 @@ export const useAssetStore = defineStore('assets', () => {
   const models = computed(() => items.value.filter((a) => a.kind === 'model'))
   const textures = computed(() => items.value.filter((a) => a.kind === 'texture'))
   const hdrs = computed(() => items.value.filter((a) => a.kind === 'hdr'))
+  const favorites = computed(() => models.value.filter((a) => a.favorite))
+
+  function touch() {
+    useSceneStore().markDirty()
+  }
 
   function addAsset(partial: Omit<AssetItem, 'id' | 'createdAt'> & { id?: string }): AssetItem {
     const item: AssetItem = {
@@ -21,19 +26,41 @@ export const useAssetStore = defineStore('assets', () => {
       mime: partial.mime,
       size: partial.size,
       createdAt: Date.now(),
+      favorite: partial.favorite ?? false,
     }
     items.value.unshift(item)
+    touch()
     return item
+  }
+
+  function patchAsset(id: string, partial: Partial<Omit<AssetItem, 'id' | 'createdAt'>>) {
+    const item = items.value.find((a) => a.id === id)
+    if (!item) return
+    Object.assign(item, partial)
+    touch()
+  }
+
+  function renameAsset(id: string, name: string) {
+    const next = name.trim()
+    if (!next) return
+    patchAsset(id, { name: next })
+  }
+
+  function toggleFavorite(id: string) {
+    const item = items.value.find((a) => a.id === id)
+    if (!item) return
+    item.favorite = !item.favorite
+    touch()
   }
 
   function removeAsset(id: string) {
     items.value = items.value.filter((a) => a.id !== id)
-    deleteModelBuffer(id)
-    void idbDelete(id)
+    void removeAssetBinary(id)
+    touch()
   }
 
   function replaceAll(next: AssetItem[]) {
-    items.value = next.map((a) => ({ ...a }))
+    items.value = next.map((a) => ({ ...a, favorite: !!a.favorite }))
   }
 
   function clear() {
@@ -58,7 +85,11 @@ export const useAssetStore = defineStore('assets', () => {
     models,
     textures,
     hdrs,
+    favorites,
     addAsset,
+    patchAsset,
+    renameAsset,
+    toggleFavorite,
     removeAsset,
     replaceAll,
     clear,
