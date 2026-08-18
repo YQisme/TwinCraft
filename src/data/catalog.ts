@@ -26,9 +26,9 @@ export const PRIMITIVES: Array<{ kind: PrimitiveKind; name: string; desc: string
 ]
 
 export const LIGHT_PRESETS: Array<{ kind: LightKind; name: string; desc: string }> = [
-  { kind: 'directional', name: '平行光', desc: 'DirectionalLight · 最常用' },
-  { kind: 'point', name: '点光源', desc: 'PointLight' },
-  { kind: 'spot', name: '聚光灯', desc: 'SpotLight' },
+  { kind: 'directional', name: '平行光', desc: '阳光式，方向一致' },
+  { kind: 'point', name: '点光源', desc: '向四周均匀发光' },
+  { kind: 'spot', name: '聚光灯', desc: '锥形照射指定区域' },
 ]
 
 export const LEFT_TOOLS: Array<{

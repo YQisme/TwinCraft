@@ -4,6 +4,7 @@ import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
 import { nodeIcon } from '@/utils/icons'
 import type { SceneNode } from '@/types'
+import LightKindIcon from '@/components/library/LightKindIcon.vue'
 
 const scene = useSceneStore()
 const twin = useTwinStore()
@@ -127,7 +128,10 @@ function remove(id: string) {
         @drop="onDrop(n.id, $event)"
         @dragend="resetDrag"
       >
-        <span class="icon">{{ nodeIcon(n) }}</span>
+        <span class="icon">
+          <LightKindIcon v-if="n.type === 'light'" :kind="n.light?.kind" />
+          <template v-else>{{ nodeIcon(n) }}</template>
+        </span>
         <input
           v-if="editingId === n.id"
           class="rename"
@@ -221,7 +225,12 @@ function remove(id: string) {
 }
 .icon {
   color: var(--primary);
-  width: 14px;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .name {
   flex: 1;

@@ -10,6 +10,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useAssetStore } from '@/stores/assets'
 import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
+import type { LightKind, PrimitiveKind } from '@/types'
 
 const container = ref<HTMLElement | null>(null)
 const scene = useSceneStore()
@@ -99,6 +100,20 @@ function onContextMenu(e: Event) {
   e.preventDefault()
 }
 
+function isLightKind(value: string): value is LightKind {
+  return value === 'directional' || value === 'point' || value === 'spot'
+}
+
+function isPrimitiveKind(value: string): value is PrimitiveKind {
+  return value === 'cube' || value === 'sphere' || value === 'cylinder' || value === 'plane' || value === 'cone'
+}
+
+function lightDropHeight(kind: LightKind) {
+  if (kind === 'directional') return 14
+  if (kind === 'spot') return 8
+  return 4.5
+}
+
 function onDrop(e: DragEvent) {
   e.preventDefault()
   if (!workspace.isEdit) return
@@ -107,14 +122,12 @@ function onDrop(e: DragEvent) {
   const libraryId =
     e.dataTransfer?.getData('application/x-dt-library') ||
     (text.startsWith('library:') ? text.slice(8) : '')
-  const primitive = (e.dataTransfer?.getData('application/x-dt-primitive') ||
-    (text.startsWith('primitive:') ? text.slice(10) : '')) as
-    | 'cube'
-    | 'sphere'
-    | 'cylinder'
-    | 'plane'
-    | 'cone'
-    | ''
+  const primitiveRaw =
+    e.dataTransfer?.getData('application/x-dt-primitive') ||
+    (text.startsWith('primitive:') ? text.slice(10) : '')
+  const lightRaw =
+    e.dataTransfer?.getData('application/x-dt-light') ||
+    (text.startsWith('light:') ? text.slice(6) : '')
   const assetId =
     e.dataTransfer?.getData('application/x-dt-asset') ||
     (text.startsWith('asset:') ? text.slice(6) : '')
@@ -131,12 +144,16 @@ function onDrop(e: DragEvent) {
         position: pos,
       })
     }
+  } else if (isLightKind(lightRaw)) {
+    scene.addLight(lightRaw, { x: pos.x, y: lightDropHeight(lightRaw), z: pos.z })
+  } else if (isPrimitiveKind(primitiveRaw)) {
+    scene.addPrimitive(primitiveRaw, pos)
   }
-  else if (primitive) scene.addPrimitive(primitive, pos)
 }
 
 function onDragOver(e: DragEvent) {
   e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
 }
 </script>
 
