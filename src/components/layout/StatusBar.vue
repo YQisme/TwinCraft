@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSceneStore } from '@/stores/scene'
+import { useTwinStore } from '@/stores/twin'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 const scene = useSceneStore()
+const twin = useTwinStore()
 const workspace = useWorkspaceStore()
 
 const statusText = computed(() => {
   return [
-    workspace.isPreview ? '预览模式' : '编辑模式',
+    workspace.isPreview ? '预览 / 数据运行' : '编辑模式',
     `节点 ${Object.keys(scene.nodes).length}`,
-    `三角面 ${scene.totalTriangles.toLocaleString()}`,
-    `相机 ${scene.cameras.length}`,
-    `灯光 ${scene.lights.length}`,
+    `变量 ${twin.variables.length}`,
+    `事件 ${twin.events.length}`,
+    twin.running ? 'DataAdapter ON' : 'DataAdapter OFF',
   ].join('  ·  ')
 })
 </script>
@@ -20,7 +22,7 @@ const statusText = computed(() => {
 <template>
   <footer class="statusbar">
     <span>{{ statusText }}</span>
-    <span class="right">W/E/R 变换 · Del 删除 · Ctrl+S 保存 · Ctrl+D 复制</span>
+    <span class="right">{{ workspace.isPreview ? '点击设备触发事件' : 'W/E/R 变换 · 顶部打开全局变量 / 模拟数据' }}</span>
   </footer>
 </template>
 

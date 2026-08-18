@@ -23,8 +23,8 @@ const glyphs: Record<string, string> = {
       v-for="tool in LEFT_TOOLS"
       :key="tool.id"
       class="tool"
-      :class="{ active: editor.leftTool === tool.id, soon: tool.phase === 2 }"
-      :title="tool.phase === 2 ? `${tool.label} · 第二阶段` : tool.label"
+      :class="{ active: editor.leftTool === tool.id }"
+      :title="tool.label"
       @click="editor.setLeftTool(tool.id)"
     >
       <span class="glyph">{{ glyphs[tool.id] }}</span>
@@ -61,9 +61,6 @@ const glyphs: Record<string, string> = {
   background: rgba(56, 189, 248, 0.16);
   color: var(--primary);
   box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.28);
-}
-.tool.soon {
-  opacity: 0.78;
 }
 .glyph {
   font-size: 16px;

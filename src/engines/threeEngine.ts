@@ -22,6 +22,9 @@ import {
 export type ThreeEngineCallbacks = {
   onSelect?: (id: string | null) => void
   onTransform?: (id: string, transform: { position: Vec3; rotation: Vec3; scale: Vec3 }) => void
+  onClick?: (id: string | null) => void
+  onDblClick?: (id: string | null) => void
+  onHover?: (id: string | null) => void
 }
 
 export class ThreeEngine {
@@ -125,6 +128,8 @@ export class ThreeEngine {
     this.composer.addPass(new OutputPass())
 
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown)
+    this.renderer.domElement.addEventListener('dblclick', this.onDblClick)
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove)
     this.loop()
   }
 
@@ -143,26 +148,43 @@ export class ThreeEngine {
     return this.orbitCamera
   }
 
-  private onPointerDown = (ev: PointerEvent) => {
-    if (!this.editEnabled) return
-    if (ev.button !== 0) return
-    if (this.transform.dragging) return
+  private pickId(ev: MouseEvent): string | null {
     const rect = this.renderer.domElement.getBoundingClientRect()
     const mouse = new THREE.Vector2(
       ((ev.clientX - rect.left) / rect.width) * 2 - 1,
       -((ev.clientY - rect.top) / rect.height) * 2 + 1,
     )
     const raycaster = new THREE.Raycaster()
-    raycaster.setFromCamera(mouse, this.orbitCamera)
-    const targets = [...this.meshMap.values()]
-    const hits = raycaster.intersectObjects(targets, true)
-    if (hits.length) {
-      let obj: THREE.Object3D | null = hits[0].object
-      while (obj && !obj.userData.nodeId) obj = obj.parent
-      this.callbacks.onSelect?.(obj?.userData.nodeId ?? null)
-    } else {
-      this.callbacks.onSelect?.(null)
-    }
+    raycaster.setFromCamera(mouse, this.renderCamera)
+    const hits = raycaster.intersectObjects([...this.meshMap.values()], true)
+    if (!hits.length) return null
+    let obj: THREE.Object3D | null = hits[0].object
+    while (obj && !obj.userData.nodeId) obj = obj.parent
+    return (obj?.userData.nodeId as string) ?? null
+  }
+
+  private hoverId: string | null = null
+
+  private onPointerDown = (ev: PointerEvent) => {
+    if (ev.button !== 0) return
+    if (this.editEnabled && this.transform.dragging) return
+    const id = this.pickId(ev)
+    if (this.editEnabled) this.callbacks.onSelect?.(id)
+    else this.callbacks.onClick?.(id)
+  }
+
+  private onDblClick = (ev: MouseEvent) => {
+    const id = this.pickId(ev)
+    if (this.editEnabled) this.callbacks.onSelect?.(id)
+    this.callbacks.onDblClick?.(id)
+  }
+
+  private onPointerMove = (ev: PointerEvent) => {
+    if (this.editEnabled) return
+    const id = this.pickId(ev)
+    if (id === this.hoverId) return
+    this.hoverId = id
+    this.callbacks.onHover?.(id)
   }
 
   private loop = () => {
@@ -522,6 +544,8 @@ export class ThreeEngine {
     this.disposed = true
     cancelAnimationFrame(this.animId)
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown)
+    this.renderer.domElement.removeEventListener('dblclick', this.onDblClick)
+    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove)
     this.transform.dispose()
     this.orbit.dispose()
     this.composer.dispose()

@@ -4,28 +4,40 @@ import { storeToRefs } from 'pinia'
 import { ThreeEngine } from '@/engines/threeEngine'
 import { registerViewer } from '@/engines/viewerBridge'
 import { useSceneStore } from '@/stores/scene'
+import { useTwinStore } from '@/stores/twin'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
 
 const container = ref<HTMLElement | null>(null)
 const scene = useSceneStore()
+const twin = useTwinStore()
 const workspace = useWorkspaceStore()
 const { nodes, selectedId, transformMode, gridVisible, axesVisible, settings } = storeToRefs(scene)
 const { isEdit } = storeToRefs(workspace)
 
 let engine: ThreeEngine | null = null
 let ro: ResizeObserver | null = null
+let lastHover: string | null = null
 
 onMounted(() => {
   if (!container.value) return
   engine = new ThreeEngine(container.value, {
     onSelect: (id) => {
       if (!workspace.isEdit) return
+      twin.selectedWidgetId = null
       scene.select(id)
     },
     onTransform: (id, t) => {
       if (!workspace.isEdit) return
       scene.updateTransform(id, t)
+    },
+    onClick: (id) => handlePointer('click', id),
+    onDblClick: (id) => handlePointer('dblclick', id),
+    onHover: (id) => {
+      if (lastHover && lastHover !== id) handlePointer('leave', lastHover)
+      if (id) handlePointer('hover', id)
+      lastHover = id
     },
   })
   engine.setTransformMode(transformMode.value)
@@ -63,6 +75,7 @@ watch([gridVisible, axesVisible], ([g, a]) => engine?.setHelpers(g, a))
 watch(isEdit, (edit) => {
   engine?.setEditEnabled(edit)
   if (!edit) scene.select(null)
+  lastHover = null
 })
 
 function onContextMenu(e: Event) {

@@ -6,7 +6,9 @@ import CameraPanel from './CameraPanel.vue'
 import LightPanel from './LightPanel.vue'
 import PrimitivePanel from './PrimitivePanel.vue'
 import EffectPanel from './EffectPanel.vue'
-import ComingSoonPanel from './ComingSoonPanel.vue'
+import Ui2dPanel from './Ui2dPanel.vue'
+import EventPanel from './EventPanel.vue'
+import AnimationPanel from './AnimationPanel.vue'
 
 const editor = useEditorStore()
 </script>
@@ -15,7 +17,6 @@ const editor = useEditorStore()
   <div class="panel-card library">
     <div class="panel-title">
       <span>{{ editor.leftToolMeta.label }}</span>
-      <span v-if="editor.isPhase2Tool" class="tag tag-purple">第二阶段</span>
     </div>
     <div class="body">
       <ModelLibrary v-if="editor.leftTool === 'models'" />
@@ -24,7 +25,9 @@ const editor = useEditorStore()
       <LightPanel v-else-if="editor.leftTool === 'lights'" />
       <PrimitivePanel v-else-if="editor.leftTool === 'primitives'" />
       <EffectPanel v-else-if="editor.leftTool === 'effects'" />
-      <ComingSoonPanel v-else />
+      <Ui2dPanel v-else-if="editor.leftTool === 'ui2d'" />
+      <EventPanel v-else-if="editor.leftTool === 'events'" />
+      <AnimationPanel v-else-if="editor.leftTool === 'animation'" />
     </div>
   </div>
 </template>

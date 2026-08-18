@@ -7,26 +7,38 @@ import ThreeViewer from '@/components/viewer/ThreeViewer.vue'
 import SceneHierarchy from '@/components/editor/SceneHierarchy.vue'
 import PropertyPanel from '@/components/editor/PropertyPanel.vue'
 import LibraryPanel from '@/components/library/LibraryPanel.vue'
-import ComingSoonDialog from '@/components/editor/ComingSoonDialog.vue'
+import TwinDrawer from '@/components/twin/TwinDrawer.vue'
+import HudLayer from '@/components/overlay/HudLayer.vue'
 import ShareDialog from '@/components/preview/ShareDialog.vue'
 import ExportMenu from '@/components/preview/ExportMenu.vue'
 import { useSceneStore } from '@/stores/scene'
+import { useTwinStore } from '@/stores/twin'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { persistCurrentProject, restoreLastProject } from '@/services/project'
 import { getViewer } from '@/engines/viewerBridge'
+import { startTwinRuntime, stopTwinRuntime } from '@/runtime/twinRuntime'
 
 const scene = useSceneStore()
+const twin = useTwinStore()
 const workspace = useWorkspaceStore()
 
 let saveTimer = 0
 watch(
   () => scene.dirty,
   (dirty) => {
-    if (!dirty || workspace.readOnly) return
+    if (!dirty || workspace.readOnly || twin.running) return
     window.clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => {
       void persistCurrentProject()
     }, 1200)
+  },
+)
+
+watch(
+  () => workspace.mode,
+  (mode) => {
+    if (mode === 'preview') startTwinRuntime()
+    else stopTwinRuntime(true)
   },
 )
 
@@ -54,6 +66,9 @@ function onKey(e: KeyboardEvent) {
   if ((e.key === 'Delete' || e.key === 'Backspace') && scene.selectedId) {
     scene.removeNode(scene.selectedId)
   }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && twin.selectedWidgetId) {
+    twin.removeWidget(twin.selectedWidgetId)
+  }
 }
 
 onMounted(async () => {
@@ -66,6 +81,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onKey)
   window.clearTimeout(saveTimer)
+  stopTwinRuntime(false)
 })
 </script>
 
@@ -81,8 +97,19 @@ onUnmounted(() => {
 
       <section class="viewport">
         <ThreeViewer />
+        <HudLayer />
         <div class="badge">
-          {{ workspace.isPreview ? '预览 / 运行' : '左键选择 · 右键旋转 · 中键平移 · 滚轮缩放' }}
+          {{
+            workspace.isPreview
+              ? '预览 / 运行 · 数据已接入'
+              : '左键选择 · 右键旋转 · 中键平移 · 滚轮缩放'
+          }}
+        </div>
+        <div v-if="twin.alarms[0] && workspace.isPreview" class="alarm" :class="twin.alarms[0].level">
+          {{ twin.alarms[0].message }}
+        </div>
+        <div v-if="workspace.isPreview" class="live">
+          <span v-for="v in twin.variables" :key="v.id">{{ v.name }} {{ v.value }}{{ v.unit }}</span>
         </div>
         <div v-if="workspace.loading" class="loading">{{ workspace.loading }}</div>
       </section>
@@ -94,7 +121,7 @@ onUnmounted(() => {
     <StatusBar />
     <ShareDialog v-if="workspace.shareOpen" />
     <ExportMenu v-if="workspace.exportOpen" />
-    <ComingSoonDialog />
+    <TwinDrawer />
     <div v-if="workspace.toast" class="toast">{{ workspace.toast }}</div>
   </div>
 </template>
@@ -166,6 +193,44 @@ onUnmounted(() => {
   background: rgba(7, 11, 20, 0.8);
   border: 1px solid var(--border-strong);
   color: var(--primary);
+}
+.alarm {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.alarm.danger {
+  background: rgba(239, 68, 68, 0.9);
+}
+.alarm.warning {
+  background: rgba(251, 191, 36, 0.9);
+  color: #111;
+}
+.alarm.info {
+  background: rgba(56, 189, 248, 0.9);
+  color: #082f49;
+}
+.live {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(7, 11, 20, 0.72);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  pointer-events: none;
 }
 .toast {
   position: fixed;

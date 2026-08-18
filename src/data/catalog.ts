@@ -42,9 +42,19 @@ export const LEFT_TOOLS: Array<{
   { id: 'lights', label: '灯光', phase: 1 },
   { id: 'primitives', label: '几何体', phase: 1 },
   { id: 'effects', label: '特效', phase: 1 },
-  { id: 'ui2d', label: '2D组件', phase: 2 },
-  { id: 'events', label: '事件', phase: 2 },
-  { id: 'animation', label: '动画', phase: 2 },
+  { id: 'ui2d', label: '2D组件', phase: 1 },
+  { id: 'events', label: '事件', phase: 1 },
+  { id: 'animation', label: '动画', phase: 1 },
+]
+
+export const UI_KINDS: Array<{ kind: import('@/types').UiKind; name: string; desc: string }> = [
+  { kind: 'text', name: '文本', desc: 'Text' },
+  { kind: 'label', name: '标签', desc: 'Label' },
+  { kind: 'panel', name: '面板', desc: 'Panel' },
+  { kind: 'button', name: '按钮', desc: 'Button' },
+  { kind: 'progress', name: '进度条', desc: 'Progress' },
+  { kind: 'gauge', name: '仪表', desc: 'Gauge' },
+  { kind: 'chart', name: '图表', desc: 'Chart' },
 ]
 
 export const PHASE2_MENUS: Array<{
@@ -57,19 +67,19 @@ export const PHASE2_MENUS: Array<{
     id: 'script',
     label: '程序',
     title: '程序 / 低代码脚本',
-    summary: '第二阶段将支持 JavaScript/TypeScript 扩展，例如根据温度改写模型颜色。',
+    summary: '用 JavaScript 扩展逻辑，例如 if (Global.Temperature > 80) scene.setColor(id, "#ef4444")。',
   },
   {
     id: 'globals',
     label: '全局变量',
     title: '全局变量',
-    summary: '场景内所有对象可访问的数据，例如 Global.Temperature，UI 可绑定 {{Global.Temperature}}。',
+    summary: '场景内所有对象可访问的数据，例如 Global.Temperature，UI 可写 {{Temperature}}。',
   },
   {
     id: 'api',
     label: '全局接口',
     title: '全局接口',
-    summary: 'HTTP API 作为数据入口：接口 → 变量 → 3D 模型 / UI。',
+    summary: 'HTTP API 作为数据入口：接口 → 变量 → 3D / UI。可用 mock://equipment 做联调。',
   },
   {
     id: 'sim',

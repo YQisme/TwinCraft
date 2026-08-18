@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useSceneStore } from '@/stores/scene'
+import { useTwinStore } from '@/stores/twin'
 import { nodeIcon } from '@/utils/icons'
 import type { SceneNode } from '@/types'
 
 const scene = useSceneStore()
+const twin = useTwinStore()
 const dragId = ref<string | null>(null)
 const overId = ref<string | null>(null)
 const editingId = ref<string | null>(null)
@@ -64,6 +66,7 @@ function resetDrag() {
 
 function selectScene() {
   scene.select(null)
+  twin.selectWidget(null)
   menu.value = null
 }
 
@@ -95,13 +98,13 @@ function remove(id: string) {
       <span>场景树</span>
       <div class="tools">
         <button class="btn btn-ghost btn-sm" @click="scene.addGroup()">新建组</button>
-        <button class="btn btn-danger btn-sm" :disabled="!scene.selectedId" @click="scene.selectedId && scene.removeNode(scene.selectedId)">
+        <button class="btn btn-danger btn-sm" :disabled="!scene.selectedId && !twin.selectedWidgetId" @click="scene.selectedId ? scene.removeNode(scene.selectedId) : twin.selectedWidgetId && twin.removeWidget(twin.selectedWidgetId)">
           删除
         </button>
       </div>
     </div>
     <div class="body" @dragover.prevent @drop="onDropRoot">
-      <div class="row scene" :class="{ selected: !scene.selectedId }" @click="selectScene">
+      <div class="row scene" :class="{ selected: !scene.selectedId && !twin.selectedWidgetId }" @click="selectScene">
         <span class="icon">🌐</span>
         <span class="name">{{ scene.settings.name || '场景' }}</span>
       </div>
@@ -116,7 +119,7 @@ function remove(id: string) {
         }"
         :style="{ paddingLeft: `${10 + n.depth * 14}px` }"
         draggable="true"
-        @click="scene.select(n.id)"
+        @click="scene.select(n.id); twin.selectWidget(null)"
         @dblclick="editingId = n.id"
         @contextmenu="openMenu(n.id, $event)"
         @dragstart="onDragStart(n.id, $event)"
@@ -140,6 +143,24 @@ function remove(id: string) {
         </button>
         <button class="icon-btn" title="锁定" @click.stop="scene.toggleLocked(n.id)">
           {{ n.locked ? '🔒' : '🔓' }}
+        </button>
+      </div>
+      <div v-if="twin.widgets.length" class="row scene" style="cursor: default; margin-top: 6px">
+        <span class="icon">▣</span>
+        <span class="name">UI</span>
+      </div>
+      <div
+        v-for="w in twin.widgets"
+        :key="w.id"
+        class="row"
+        :class="{ selected: twin.selectedWidgetId === w.id }"
+        style="padding-left: 24px"
+        @click="twin.selectWidget(w.id)"
+      >
+        <span class="icon">▢</span>
+        <span class="name">{{ w.name }}</span>
+        <button class="icon-btn" title="显隐" @click.stop="twin.patchWidget(w.id, { visible: !w.visible })">
+          {{ w.visible ? '👁' : '🚫' }}
         </button>
       </div>
       <div v-if="!tree.length" class="empty">空场景，从左侧添加相机、灯光或模型</div>

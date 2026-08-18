@@ -7,6 +7,8 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import {
   exportCurrentProject,
   importProjectFile,
+  loadDemoFactory,
+  loadEmptyScene,
   newProject,
   persistCurrentProject,
 } from '@/services/project'
@@ -83,14 +85,20 @@ async function goFullscreen() {
         <button @click="openInput?.click()">打开 JSON</button>
         <button @click="save">保存</button>
         <button @click="exportCurrentProject(); fileOpen = false">导出 JSON</button>
-        <button @click="scene.seedDefault(); fileOpen = false">空场景（相机+平行光）</button>
-        <button @click="scene.seedDemo(); fileOpen = false">加载演示工厂</button>
+        <button @click="loadEmptyScene(); fileOpen = false">空场景（相机+平行光）</button>
+        <button @click="loadDemoFactory(); fileOpen = false">加载演示工厂</button>
       </div>
       <input ref="openInput" type="file" accept=".json" hidden @change="onOpenFile" />
     </div>
 
     <nav class="phase2">
-      <button v-for="m in PHASE2_MENUS" :key="m.id" class="menu-btn dim" @click="editor.openPhase2(m.id)">
+      <button
+        v-for="m in PHASE2_MENUS"
+        :key="m.id"
+        class="menu-btn"
+        :class="{ dim: m.id === 'lod' || m.id === 'tiles', on: editor.phase2Open === m.id }"
+        @click="editor.openPhase2(m.id)"
+      >
         {{ m.label }}
       </button>
     </nav>
@@ -207,6 +215,10 @@ async function goFullscreen() {
 }
 .menu-btn.dim {
   color: var(--text-dim);
+}
+.menu-btn.on {
+  color: var(--primary);
+  background: rgba(56, 189, 248, 0.12);
 }
 .mode-switch {
   display: flex;

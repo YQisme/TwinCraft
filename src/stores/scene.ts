@@ -551,6 +551,7 @@ export const useSceneStore = defineStore('scene', () => {
     settings.value.activeCameraId = cam.id
     selectedId.value = null
     dirty.value = false
+    return { pumpId: pump.id, fanId: fan.id }
   }
 
   return {

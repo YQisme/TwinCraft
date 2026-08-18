@@ -2,11 +2,13 @@
 import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSceneStore } from '@/stores/scene'
+import { useTwinStore } from '@/stores/twin'
 import { getViewer } from '@/engines/viewerBridge'
 import { formatBytes } from '@/services/lightweight'
 import type { SkyboxPreset } from '@/types'
 
 const scene = useSceneStore()
+const twin = useTwinStore()
 const { selectedNode, settings } = storeToRefs(scene)
 
 const skyboxes: Array<{ id: SkyboxPreset; name: string }> = [
@@ -18,6 +20,7 @@ const skyboxes: Array<{ id: SkyboxPreset; name: string }> = [
 ]
 
 const title = computed(() => {
+  if (twin.selectedWidget) return 'UI 属性'
   if (!selectedNode.value) return '场景参数'
   const map: Record<string, string> = {
     model: '模型属性',
@@ -45,13 +48,51 @@ function updateAxis(kind: 'position' | 'rotation' | 'scale', axis: 'x' | 'y' | '
 function num(e: Event) {
   return Number((e.target as HTMLInputElement).value)
 }
+
+const bindHint = '{{Temperature}}'
 </script>
 
 <template>
   <div class="panel-card props">
     <div class="panel-title">{{ title }}</div>
 
-    <div v-if="!selectedNode" class="body">
+    <div v-if="twin.selectedWidget" class="body">
+      <div class="field">
+        <label>名称</label>
+        <input :value="twin.selectedWidget.name" @change="twin.patchWidget(twin.selectedWidget.id, { name: ($event.target as HTMLInputElement).value })" />
+      </div>
+      <div class="field">
+        <label>文本（可用 {{ bindHint }}）</label>
+        <input :value="twin.selectedWidget.text" @change="twin.patchWidget(twin.selectedWidget.id, { text: ($event.target as HTMLInputElement).value })" />
+      </div>
+      <div class="field">
+        <label>绑定变量</label>
+        <select :value="twin.selectedWidget.bindVariableId" @change="twin.patchWidget(twin.selectedWidget.id, { bindVariableId: ($event.target as HTMLSelectElement).value })">
+          <option value="">无</option>
+          <option v-for="v in twin.variables" :key="v.id" :value="v.id">{{ v.name }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>位置 % X/Y · 宽高</label>
+        <div class="vec3-row" style="grid-template-columns: repeat(4, 1fr)">
+          <input type="number" :value="twin.selectedWidget.x" @change="twin.patchWidget(twin.selectedWidget.id, { x: num($event) })" />
+          <input type="number" :value="twin.selectedWidget.y" @change="twin.patchWidget(twin.selectedWidget.id, { y: num($event) })" />
+          <input type="number" :value="twin.selectedWidget.width" @change="twin.patchWidget(twin.selectedWidget.id, { width: num($event) })" />
+          <input type="number" :value="twin.selectedWidget.height" @change="twin.patchWidget(twin.selectedWidget.id, { height: num($event) })" />
+        </div>
+      </div>
+      <div class="inline">
+        <input type="color" :value="twin.selectedWidget.color" @input="twin.patchWidget(twin.selectedWidget.id, { color: ($event.target as HTMLInputElement).value })" />
+        <input :value="twin.selectedWidget.background" @change="twin.patchWidget(twin.selectedWidget.id, { background: ($event.target as HTMLInputElement).value })" />
+      </div>
+      <label class="check">
+        <input type="checkbox" :checked="twin.selectedWidget.visible" @change="twin.patchWidget(twin.selectedWidget.id, { visible: !twin.selectedWidget!.visible })" />
+        可见
+      </label>
+      <button class="btn btn-danger btn-sm" @click="twin.removeWidget(twin.selectedWidget.id)">删除组件</button>
+    </div>
+
+    <div v-else-if="!selectedNode" class="body">
       <div class="field">
         <label>场景名称</label>
         <input :value="settings.name" @change="scene.updateSettings({ name: ($event.target as HTMLInputElement).value })" />

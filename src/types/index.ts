@@ -124,7 +124,10 @@ export interface ProjectFile {
   rootIds: string[]
   assets: AssetItem[]
   assetData?: Record<string, string>
+  twin?: import('./twin').TwinProject
 }
+
+export * from './twin'
 
 export interface ImportResult {
   id: string
