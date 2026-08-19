@@ -5,14 +5,27 @@ import { useAuthStore } from '@/stores/auth'
 import {
   createProjectRemote,
   deleteProjectRemote,
+  deletePublicationRemote,
   listProjectPublicationsRemote,
   listProjectsRemote,
   renameProjectRemote,
+  republishPublicationRemote,
   setProjectId,
+  unpublishPublicationRemote,
   type ProjectListItem,
   type PublicationListItem,
 } from '@/services/api'
 import { clearProjectLocal } from '@/services/persistence'
+
+const PUBLISH_LOCAL_PREFIX = 'dt-publish:'
+
+function clearLocalPublish(id: string) {
+  try {
+    localStorage.removeItem(PUBLISH_LOCAL_PREFIX + id)
+  } catch {
+    /* ignore */
+  }
+}
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -116,6 +129,44 @@ function openPublish(id: string) {
   window.open(`/p/${id}`, '_blank', 'noopener')
 }
 
+async function unpublishOne(p: PublicationListItem) {
+  if (p.unpublished) return
+  if (!window.confirm(`确定下线「${p.title || p.id}」？运行页链接将失效，记录仍会保留。`)) return
+  error.value = ''
+  try {
+    await unpublishPublicationRemote(p.id)
+    clearLocalPublish(p.id)
+    if (selectedId.value) await selectProject(selectedId.value)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '下线失败'
+  }
+}
+
+async function republishOne(p: PublicationListItem) {
+  if (!p.unpublished) return
+  if (!window.confirm(`确定重新上线「${p.title || p.id}」？将恢复原有运行页链接与快照内容。`)) return
+  error.value = ''
+  try {
+    await republishPublicationRemote(p.id)
+    clearLocalPublish(p.id)
+    if (selectedId.value) await selectProject(selectedId.value)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '重新上线失败'
+  }
+}
+
+async function deleteOne(p: PublicationListItem) {
+  if (!window.confirm(`确定永久删除发布「${p.title || p.id}」？此操作不可恢复。`)) return
+  error.value = ''
+  try {
+    await deletePublicationRemote(p.id)
+    clearLocalPublish(p.id)
+    if (selectedId.value) await selectProject(selectedId.value)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '删除失败'
+  }
+}
+
 async function logout() {
   await auth.logout()
   await router.replace('/admin/login')
@@ -132,8 +183,8 @@ onMounted(async () => {
       <div class="brand">
         <div class="logo">◈</div>
         <div>
-          <div class="title">用户后台管理</div>
-          <div class="sub">项目与场景（一份工程 = 一个可编辑场景）</div>
+          <div class="title">项目中心</div>
+          <div class="sub">管理项目与场景（一份工程 = 一个可编辑场景）</div>
         </div>
       </div>
       <div class="user">
@@ -206,13 +257,30 @@ onMounted(async () => {
                 </div>
                 <div class="pub-meta">
                   <span>{{ formatTime(p.publishedAt) }}</span>
-                  <button
-                    class="btn btn-ghost btn-sm"
-                    :disabled="p.unpublished"
-                    @click="openPublish(p.id)"
-                  >
-                    打开运行页
-                  </button>
+                  <div class="pub-actions">
+                    <button
+                      class="btn btn-ghost btn-sm"
+                      :disabled="p.unpublished"
+                      @click="openPublish(p.id)"
+                    >
+                      打开运行页
+                    </button>
+                    <button
+                      v-if="!p.unpublished"
+                      class="btn btn-ghost btn-sm"
+                      @click="unpublishOne(p)"
+                    >
+                      下线
+                    </button>
+                    <button
+                      v-else
+                      class="btn btn-primary btn-sm"
+                      @click="republishOne(p)"
+                    >
+                      重新上线
+                    </button>
+                    <button class="btn btn-danger btn-sm" @click="deleteOne(p)">删除</button>
+                  </div>
                 </div>
               </li>
             </ul>
@@ -391,6 +459,13 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pub-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 @media (max-width: 860px) {
   .body {

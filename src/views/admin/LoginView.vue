@@ -34,7 +34,7 @@ async function submit() {
       <div class="brand">
         <div class="logo">◈</div>
         <div>
-          <h1>孪生智造 · 管理后台</h1>
+          <h1>孪生智造 · 项目中心</h1>
           <p>登录后管理项目与场景</p>
         </div>
       </div>

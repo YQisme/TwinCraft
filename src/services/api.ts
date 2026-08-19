@@ -317,3 +317,36 @@ export async function unpublishRemote(id: string): Promise<boolean> {
     return false
   }
 }
+
+/** 下线发布（链接失效，记录保留） */
+export async function unpublishPublicationRemote(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/publications/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  })
+  if (!res.ok) throw new Error(await parseError(res))
+  online = true
+}
+
+/** 永久删除发布记录 */
+export async function deletePublicationRemote(id: string): Promise<void> {
+  const res = await fetch(
+    `${API_BASE}/publications/${encodeURIComponent(id)}?hard=1`,
+    {
+      method: 'DELETE',
+      headers: authHeaders(),
+    },
+  )
+  if (!res.ok) throw new Error(await parseError(res))
+  online = true
+}
+
+/** 重新上线已下线的发布（恢复原有快照，链接不变） */
+export async function republishPublicationRemote(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/publications/${encodeURIComponent(id)}/republish`, {
+    method: 'POST',
+    headers: authHeaders(),
+  })
+  if (!res.ok) throw new Error(await parseError(res))
+  online = true
+}

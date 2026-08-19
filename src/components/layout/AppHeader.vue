@@ -150,7 +150,7 @@ async function logout() {
     </div>
 
     <div class="actions">
-      <button class="btn btn-ghost btn-sm" @click="goAdmin">后台</button>
+      <button class="btn btn-ghost btn-sm" @click="goAdmin">项目中心</button>
       <template v-if="workspace.isPreview">
         <button class="btn btn-ghost btn-sm" @click="goFullscreen">全屏</button>
         <button class="btn btn-ghost btn-sm" @click="workspace.shareOpen = true">分享</button>

@@ -220,6 +220,10 @@ const getPublication = db.prepare(
 const markPublicationUnpublished = db.prepare(
   'UPDATE publications SET unpublished = 1 WHERE id = ?',
 )
+const markPublicationRepublished = db.prepare(
+  'UPDATE publications SET unpublished = 0, published_at = ? WHERE id = ?',
+)
+const deletePublicationHard = db.prepare('DELETE FROM publications WHERE id = ?')
 const listPublicationsByProject = db.prepare(
   'SELECT id, project_id, title, author, public, allow_copy, watermark, unpublished, published_at FROM publications WHERE project_id = ? ORDER BY published_at DESC',
 )
@@ -514,8 +518,27 @@ app.put('/api/publications/:id', requireAuth, express.json({ limit: '50mb' }), (
 app.delete('/api/publications/:id', requireAuth, (req, res) => {
   const id = asId(req.params.id)
   if (!id) return sendJson(res, 400, { error: '无效发布 ID' })
+  const hard = String(req.query.hard || '') === '1' || String(req.query.hard || '') === 'true'
+  const row = getPublication.get(id)
+  if (!row) return sendJson(res, 404, { error: '发布不存在' })
+  if (hard) {
+    deletePublicationHard.run(id)
+    sendJson(res, 200, { ok: true, hard: true })
+    return
+  }
   markPublicationUnpublished.run(id)
-  sendJson(res, 200, { ok: true })
+  sendJson(res, 200, { ok: true, hard: false })
+})
+
+app.post('/api/publications/:id/republish', requireAuth, (req, res) => {
+  const id = asId(req.params.id)
+  if (!id) return sendJson(res, 400, { error: '无效发布 ID' })
+  const row = getPublication.get(id)
+  if (!row) return sendJson(res, 404, { error: '发布不存在' })
+  if (!row.unpublished) return sendJson(res, 400, { error: '该发布仍在线，无需重新上线' })
+  const now = Date.now()
+  markPublicationRepublished.run(now, id)
+  sendJson(res, 200, { ok: true, id, publishedAt: now })
 })
 
 app.use((err, _req, res, _next) => {
