@@ -2,14 +2,24 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useSceneStore } from '@/stores/scene'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useAdvancedStore } from '@/stores/advanced'
 import { getViewer } from '@/engines/viewerBridge'
 import { downloadBlob, downloadDataUrl, downloadJson, stamp } from '@/services/export'
 
 const scene = useSceneStore()
 const workspace = useWorkspaceStore()
+const advanced = useAdvancedStore()
 
 function close() {
   workspace.exportOpen = false
+}
+
+function canCopyScene() {
+  if (workspace.publishedView && !advanced.state.publish.allowCopy) {
+    workspace.showToast('发布者已禁止复制场景')
+    return false
+  }
+  return true
 }
 
 async function exportPng() {
@@ -25,6 +35,7 @@ async function exportPng() {
 }
 
 function exportJson() {
+  if (!canCopyScene()) return
   const payload = {
     title: workspace.shareTitle,
     exportedAt: new Date().toISOString(),
@@ -36,6 +47,7 @@ function exportJson() {
 }
 
 async function exportGlb() {
+  if (!canCopyScene()) return
   const viewer = getViewer()
   if (!viewer) {
     workspace.showToast('渲染器尚未就绪')
@@ -71,13 +83,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           <strong>PNG 截图</strong>
           <span>导出当前视口画面</span>
         </button>
-        <button class="item" @click="exportJson">
+        <button class="item" :disabled="workspace.publishedView && !advanced.state.publish.allowCopy" @click="exportJson">
           <strong>场景 JSON</strong>
-          <span>节点、变换与层级结构</span>
+          <span>{{ workspace.publishedView && !advanced.state.publish.allowCopy ? '发布者已禁止复制场景' : '节点、变换与层级结构' }}</span>
         </button>
-        <button class="item" @click="exportGlb">
+        <button class="item" :disabled="workspace.publishedView && !advanced.state.publish.allowCopy" @click="exportGlb">
           <strong>GLB 模型</strong>
-          <span>可在其他 3D 工具中打开</span>
+          <span>{{ workspace.publishedView && !advanced.state.publish.allowCopy ? '发布者已禁止复制场景' : '可在其他 3D 工具中打开' }}</span>
         </button>
       </div>
     </div>
@@ -118,9 +130,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
   flex-direction: column;
   gap: 4px;
 }
-.item:hover {
+.item:hover:not(:disabled) {
   border-color: var(--border-strong);
   background: rgba(56, 189, 248, 0.08);
+}
+.item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .item strong {
   font-size: 13px;

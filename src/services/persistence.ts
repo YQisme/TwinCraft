@@ -120,9 +120,12 @@ export function loadProjectLocal(): ProjectFile | null {
   }
 }
 
-export async function hydrateProjectAssets(project: ProjectFile) {
-  const remoteItems = await listRemoteAssets()
-  const localIds = await idbListIds().catch(() => [] as string[])
+export async function hydrateProjectAssets(
+  project: ProjectFile,
+  opts?: { strict?: boolean },
+) {
+  const remoteItems = opts?.strict ? [] : await listRemoteAssets()
+  const localIds = opts?.strict ? ([] as string[]) : await idbListIds().catch(() => [] as string[])
   const ids = new Set<string>()
   for (const asset of project.assets ?? []) ids.add(asset.id)
   for (const node of Object.values(project.nodes ?? {})) {

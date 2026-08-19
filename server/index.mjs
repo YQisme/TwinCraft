@@ -31,6 +31,18 @@ db.exec(`
     data BLOB NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_assets_project ON assets(project_id);
+  CREATE TABLE IF NOT EXISTS publications (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL DEFAULT 'default',
+    title TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    public INTEGER NOT NULL DEFAULT 1,
+    allow_copy INTEGER NOT NULL DEFAULT 1,
+    watermark INTEGER NOT NULL DEFAULT 0,
+    unpublished INTEGER NOT NULL DEFAULT 0,
+    json TEXT NOT NULL,
+    published_at INTEGER NOT NULL
+  );
 `)
 
 const upsertProject = db.prepare(`
@@ -63,6 +75,49 @@ const listAssets = db.prepare(
 )
 const deleteAsset = db.prepare('DELETE FROM assets WHERE id = ?')
 const listAssetIds = db.prepare('SELECT id FROM assets WHERE project_id = ?')
+const upsertPublication = db.prepare(`
+  INSERT INTO publications (
+    id, project_id, title, author, public, allow_copy, watermark, unpublished, json, published_at
+  )
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    project_id = excluded.project_id,
+    title = excluded.title,
+    author = excluded.author,
+    public = excluded.public,
+    allow_copy = excluded.allow_copy,
+    watermark = excluded.watermark,
+    unpublished = excluded.unpublished,
+    json = excluded.json,
+    published_at = excluded.published_at
+`)
+const getPublication = db.prepare(
+  'SELECT id, project_id, title, author, public, allow_copy, watermark, unpublished, json, published_at FROM publications WHERE id = ?',
+)
+const markPublicationUnpublished = db.prepare(
+  'UPDATE publications SET unpublished = 1 WHERE id = ?',
+)
+
+function publicationFromRow(row) {
+  let project = null
+  try {
+    project = JSON.parse(String(row.json))
+  } catch {
+    return null
+  }
+  return {
+    id: String(row.id),
+    projectId: String(row.project_id || 'default'),
+    title: String(row.title || ''),
+    author: String(row.author || ''),
+    public: Boolean(row.public),
+    allowCopy: Boolean(row.allow_copy),
+    watermark: Boolean(row.watermark),
+    unpublished: Boolean(row.unpublished),
+    publishedAt: Number(row.published_at || 0),
+    project,
+  }
+}
 
 const ID_RE = /^[0-9a-zA-Z._-]+$/
 const PORT = Number(process.env.PORT || 8787)
@@ -182,6 +237,51 @@ app.delete('/api/projects/:id/assets/:assetId', (req, res) => {
   const assetId = asId(req.params.assetId)
   if (!assetId) return sendJson(res, 400, { error: '无效 ID' })
   deleteAsset.run(assetId)
+  sendJson(res, 200, { ok: true })
+})
+
+app.get('/api/publications/:id', (req, res) => {
+  const id = asId(req.params.id)
+  if (!id) return sendJson(res, 400, { error: '无效发布 ID' })
+  const row = getPublication.get(id)
+  if (!row) return sendJson(res, 404, { error: '发布不存在' })
+  const record = publicationFromRow(row)
+  if (!record) return sendJson(res, 500, { error: '发布数据损坏' })
+  if (record.unpublished) return sendJson(res, 404, { error: '该发布已下线' })
+  sendJson(res, 200, record)
+})
+
+app.put('/api/publications/:id', express.json({ limit: '50mb' }), (req, res) => {
+  const id = asId(req.params.id)
+  if (!id) return sendJson(res, 400, { error: '无效发布 ID' })
+  const body = req.body
+  const project = body?.project
+  if (!project || typeof project !== 'object' || !project.nodes || !project.rootIds) {
+    return sendJson(res, 400, { error: '无效的发布数据' })
+  }
+  const slim = { ...project, assetData: undefined }
+  const title = String(body.title || slim.settings?.name || '未命名场景')
+  const author = String(body.author || '')
+  const projectId = asId(body.projectId, 'default') || 'default'
+  upsertPublication.run(
+    id,
+    projectId,
+    title,
+    author,
+    body.public === false ? 0 : 1,
+    body.allowCopy === false ? 0 : 1,
+    body.watermark ? 1 : 0,
+    0,
+    JSON.stringify(slim),
+    Number(body.publishedAt) || Date.now(),
+  )
+  sendJson(res, 200, { ok: true, id })
+})
+
+app.delete('/api/publications/:id', (req, res) => {
+  const id = asId(req.params.id)
+  if (!id) return sendJson(res, 400, { error: '无效发布 ID' })
+  markPublicationUnpublished.run(id)
   sendJson(res, 200, { ok: true })
 })
 

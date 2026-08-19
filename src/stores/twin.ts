@@ -79,25 +79,27 @@ export const useTwinStore = defineStore('twin', () => {
   }
 
   function applyProject(data: TwinProject) {
-    variables.value = structuredClone(data.variables ?? [])
-    sources.value = structuredClone(data.sources ?? [])
-    bindings.value = structuredClone(data.bindings ?? [])
-    events.value = structuredClone(data.events ?? [])
-    animations.value = structuredClone(data.animations ?? [])
-    widgets.value = structuredClone(data.widgets ?? [])
-    scripts.value = structuredClone(data.scripts ?? [])
+    variables.value = JSON.parse(JSON.stringify(data.variables ?? []))
+    sources.value = JSON.parse(JSON.stringify(data.sources ?? []))
+    bindings.value = JSON.parse(JSON.stringify(data.bindings ?? []))
+    events.value = JSON.parse(JSON.stringify(data.events ?? []))
+    animations.value = JSON.parse(JSON.stringify(data.animations ?? []))
+    widgets.value = JSON.parse(JSON.stringify(data.widgets ?? []))
+    scripts.value = JSON.parse(JSON.stringify(data.scripts ?? []))
   }
 
   function toProject(): TwinProject {
-    return structuredClone({
-      variables: variables.value,
-      sources: sources.value,
-      bindings: bindings.value,
-      events: events.value,
-      animations: animations.value,
-      widgets: widgets.value,
-      scripts: scripts.value,
-    })
+    return JSON.parse(
+      JSON.stringify({
+        variables: variables.value,
+        sources: sources.value,
+        bindings: bindings.value,
+        events: events.value,
+        animations: animations.value,
+        widgets: widgets.value,
+        scripts: scripts.value,
+      }),
+    ) as TwinProject
   }
 
   function addVariable(name = 'Value', type: VarType = 'number') {

@@ -138,6 +138,7 @@ async function goFullscreen() {
       <template v-if="workspace.isPreview">
         <button class="btn btn-ghost btn-sm" @click="goFullscreen">全屏</button>
         <button class="btn btn-ghost btn-sm" @click="workspace.shareOpen = true">分享</button>
+        <button class="btn btn-ghost btn-sm" @click="editor.openPhase2('publish')">发布</button>
         <button class="btn btn-primary btn-sm" @click="workspace.exportOpen = true">导出</button>
       </template>
       <template v-else>

@@ -8,6 +8,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const exportOpen = ref(false)
   const toast = ref('')
   const readOnly = ref(false)
+  const publishedView = ref(false)
   const shareTitle = ref('数字孪生场景')
   const loading = ref('')
   const backendOnline = ref(false)
@@ -36,6 +37,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     exportOpen,
     toast,
     readOnly,
+    publishedView,
     shareTitle,
     loading,
     backendOnline,

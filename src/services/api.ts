@@ -1,4 +1,4 @@
-import type { AssetItem, ProjectFile } from '@/types'
+import type { AssetItem, ProjectFile, PublishRecord } from '@/types'
 
 export const API_BASE = '/api'
 export const PROJECT_KEY = 'dt-editor-project-id'
@@ -119,5 +119,55 @@ export async function deleteRemoteAsset(id: string): Promise<void> {
     await fetch(assetUrl(id), { method: 'DELETE' })
   } catch {
     online = false
+  }
+}
+
+export async function fetchPublication(id: string): Promise<PublishRecord | null> {
+  if (!(await pingBackend())) return null
+  try {
+    const res = await fetch(`${API_BASE}/publications/${encodeURIComponent(id)}`)
+    if (res.status === 404) return null
+    if (!res.ok) return null
+    online = true
+    return (await res.json()) as PublishRecord
+  } catch {
+    online = false
+    return null
+  }
+}
+
+export async function savePublicationRemote(record: PublishRecord): Promise<boolean> {
+  try {
+    const payload = {
+      ...record,
+      project: {
+        ...record.project,
+        assets: (record.project.assets ?? []).map(({ thumbnail, ...rest }) => rest),
+        assetData: undefined,
+      },
+    }
+    const res = await fetch(`${API_BASE}/publications/${encodeURIComponent(record.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    online = res.ok
+    return res.ok
+  } catch {
+    online = false
+    return false
+  }
+}
+
+export async function unpublishRemote(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/publications/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+    online = res.ok
+    return res.ok
+  } catch {
+    online = false
+    return false
   }
 }

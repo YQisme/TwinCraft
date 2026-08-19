@@ -235,3 +235,16 @@ export interface ShareRecord {
   createdAt: number
   snapshot: SceneSnapshot
 }
+
+export interface PublishRecord {
+  id: string
+  projectId: string
+  title: string
+  author: string
+  public: boolean
+  allowCopy: boolean
+  watermark: boolean
+  unpublished: boolean
+  publishedAt: number
+  project: ProjectFile
+}

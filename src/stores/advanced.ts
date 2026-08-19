@@ -149,13 +149,13 @@ export const useAdvancedStore = defineStore('advanced', () => {
       post: { ...defaultAdvanced().post, ...data?.post },
       physics: { ...defaultAdvanced().physics, ...data?.physics },
       publish: { ...defaultAdvanced().publish, ...data?.publish },
-      particles: data?.particles ? structuredClone(data.particles) : [],
-      media: data?.media ? structuredClone(data.media) : [],
+      particles: data?.particles ? (JSON.parse(JSON.stringify(data.particles)) as AdvancedProject['particles']) : [],
+      media: data?.media ? (JSON.parse(JSON.stringify(data.media)) as AdvancedProject['media']) : [],
     }
   }
 
   function toProject(): AdvancedProject {
-    return structuredClone(state.value)
+    return JSON.parse(JSON.stringify(state.value)) as AdvancedProject
   }
 
   function reset() {

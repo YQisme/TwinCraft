@@ -142,8 +142,8 @@ export const ADVANCED_MENUS: Array<{
   {
     id: 'publish',
     label: '发布',
-    title: '发布',
-    summary: '生成只读分享链接，配置公开、允许复制与水印。',
+    title: '发布上线',
+    summary: '把完整孪生工程发布为可运行页面（数据 / HUD / 事件）。与「分享」互不影响：分享只给场景外观快照。',
   },
 ]
 

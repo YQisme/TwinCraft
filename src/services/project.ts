@@ -31,6 +31,10 @@ function packProject(): ProjectFile {
   }
 }
 
+export function packCurrentProject() {
+  return packProject()
+}
+
 function mergeAssets(...lists: Array<AssetItem[] | undefined>): AssetItem[] {
   const map = new Map<string, AssetItem>()
   for (const list of lists) {
@@ -82,6 +86,16 @@ function applyFullProject(project: ProjectFile) {
   advanced.applyProject(project.advanced)
 }
 
+export async function hydrateAndApplyProject(
+  project: ProjectFile,
+  opts?: { persist?: boolean; strictAssets?: boolean },
+) {
+  await hydrateProjectAssets(project, { strict: opts?.strictAssets })
+  applyFullProject(project)
+  hydrateStoreThumbnails()
+  if (opts?.persist) await persistCurrentProject()
+}
+
 function hydrateStoreThumbnails() {
   const assets = useAssetStore()
   const apply = (id: string, url: string) => {
@@ -104,6 +118,10 @@ function syncBackendFlag() {
 }
 
 export async function persistCurrentProject() {
+  const workspace = useWorkspaceStore()
+  if (workspace.publishedView) {
+    return { project: packProject(), remote: false }
+  }
   const scene = useSceneStore()
   const project = packProject()
   syncFavoriteIds(project.assets ?? [])

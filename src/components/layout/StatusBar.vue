@@ -13,6 +13,7 @@ const workspace = useWorkspaceStore()
 const statusText = computed(() => {
   return [
     workspace.isPreview ? '预览 / 数据运行' : '编辑模式',
+    advanced.state.publish.status === 'published' ? '已发布' : '',
     `节点 ${Object.keys(scene.nodes).length}`,
     `变量 ${twin.variables.length}`,
     `事件 ${twin.events.length}`,
@@ -20,7 +21,9 @@ const statusText = computed(() => {
     workspace.backendOnline ? '后台 SQLite 已连接' : '后台离线 · 仅本机',
     advanced.lod.enabled ? 'LOD ON' : 'LOD OFF',
     advanced.tiles.enabled ? `瓦片 ${advanced.stats.tilesLoaded}/${advanced.stats.tilesTotal}` : 'Tiles OFF',
-  ].join('  ·  ')
+  ]
+    .filter(Boolean)
+    .join('  ·  ')
 })
 </script>
 

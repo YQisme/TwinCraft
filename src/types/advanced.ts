@@ -61,12 +61,17 @@ export interface PhysicsConfig {
   gravity: number
 }
 
+export type PublishStatus = 'draft' | 'published' | 'unpublished'
+
 export interface PublishConfig {
   title: string
   author: string
   public: boolean
   allowCopy: boolean
   watermark: boolean
+  status: PublishStatus
+  publishId: string | null
+  publishedAt: number | null
 }
 
 export interface TimelineState {
@@ -122,6 +127,9 @@ export function defaultAdvanced(): AdvancedProject {
       public: true,
       allowCopy: true,
       watermark: false,
+      status: 'draft',
+      publishId: null,
+      publishedAt: null,
     },
     role: 'admin',
   }

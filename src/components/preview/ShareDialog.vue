@@ -66,7 +66,7 @@ function close() {
         <button class="btn btn-ghost btn-sm" @click="close">关闭</button>
       </div>
       <div class="body">
-        <p class="hint">生成只读预览链接，对方无需登录即可在浏览器中查看场景。</p>
+        <p class="hint">生成只读预览链接，对方无需登录即可在浏览器中查看场景外观。不含数据绑定、HUD 与脚本。</p>
         <div class="field">
           <label>场景标题</label>
           <input v-model="title" maxlength="40" @change="currentUrl = ''" />
@@ -81,7 +81,7 @@ function close() {
         <div v-if="currentUrl" class="link-box">
           <input :value="currentUrl" readonly @focus="($event.target as HTMLInputElement).select()" />
         </div>
-        <p class="note">链接保存在本机浏览器，同一设备打开即可预览。生产环境可对接对象存储与权限服务。</p>
+        <p class="note">分享只携带场景图，适合随手给人看一眼。完整孪生运行请用「高级 → 发布」。链接默认保存在本机浏览器。</p>
       </div>
     </div>
   </div>

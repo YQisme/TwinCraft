@@ -59,7 +59,8 @@
 - **多人协同（演示）**：房间 ID、在线用户、操作流（加入 / 选择 / 变换 / 导入等）。
 - **版本管理**：提交快照、打标、恢复；节点级 Diff（新增 / 修改 / 删除）。
 - **权限**：管理员 / 编辑者 / 只读预览；只读角色无法进入编辑模式。
-- **分享**：预览模式下生成只读链接 `/s/:shareId`，可配置公开、允许复制、水印。
+- **分享**：预览模式下生成只读链接 `/s/:shareId`，仅携带场景外观。
+- **发布**：高级菜单将完整孪生工程上线为 `/p/:publishId` 运行页（数据、HUD、事件）；可配置公开、允许复制、水印，支持更新同一链接与下线。
 - **导出**：PNG 视口截图、场景 JSON、GLB 模型。
 
 ### 工程与持久化
@@ -142,7 +143,7 @@ yarn preview    # 预览 dist
 
 - **文件**：新建、打开 JSON、保存、导出 JSON、空场景、演示工厂、园区大场景。
 - **程序 / 全局变量 / 全局接口 / 模拟数据 / IoT / LOD / 3DTiles**：打开对应抽屉。
-- **高级**：GIS、性能、权限、协作、发布。
+- **高级**：GIS、性能、权限、协作、发布上线。
 
 ### 快捷键
 
@@ -173,9 +174,10 @@ yarn preview    # 预览 dist
 5. 左侧 **2D 组件** 放一个仪表，绑定 `Temperature`。
 6. 切到 **预览**，观察 HUD、报警与设备状态随数据变化。
 
-### 分享与导出
+### 分享与发布
 
-- 预览模式下打开分享，生成 `/s/:shareId` 只读页。
+- **分享**（预览顶栏）：生成 `/s/:shareId` 只读页，只带场景图，适合给人看一眼布局。
+- **发布**（高级 → 发布，或预览顶栏「发布」）：生成 `/p/:publishId` 运行页，带数据适配器、HUD 与事件。同一发布 ID 更新不会改链接；下线后链接失效。
 - 导出可选 PNG、场景 JSON、GLB。
 
 ---
@@ -194,7 +196,7 @@ platform/
 └── src/
     ├── main.ts
     ├── App.vue
-    ├── router/             # / 工作台，/s/:shareId 分享预览
+    ├── router/             # / 工作台，/s/:shareId 分享预览，/p/:publishId 发布运行页
     ├── types/              # 场景、孪生、高级能力类型
     ├── data/catalog.ts     # 模型库、菜单、几何体等静态目录
     ├── stores/             # Pinia：scene / twin / advanced / collab / version …
@@ -260,6 +262,9 @@ scene.getNode('装配线-A')
 | PUT | `/api/projects/:id/assets/:assetId` | 上传模型二进制（上限 512MB） |
 | GET | `/api/projects/:id/assets/:assetId` | 下载模型 |
 | DELETE | `/api/projects/:id/assets/:assetId` | 删除资产 |
+| GET | `/api/publications/:id` | 读取已发布工程（已下线返回 404） |
+| PUT | `/api/publications/:id` | 发布或更新运行页快照（JSON 上限 50MB） |
+| DELETE | `/api/publications/:id` | 下线（保留记录，链接失效） |
 
 端口被占用时进程会退出并提示先关闭旧的 API 进程。可用环境变量 `PORT` 修改监听端口。
 
@@ -271,6 +276,7 @@ scene.getNode('装配线-A')
 |------|------|
 | `/` | 主工作台（编辑 / 预览） |
 | `/s/:shareId` | 只读分享预览，仅 3D 场景 |
+| `/p/:publishId` | 已发布运行页，含孪生数据与 HUD |
 
 ---
 
