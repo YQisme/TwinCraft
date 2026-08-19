@@ -16,6 +16,7 @@ export interface ProjectListItem {
   id: string
   name: string
   updatedAt: number
+  thumbnail?: string
 }
 
 export interface PublicationListItem {

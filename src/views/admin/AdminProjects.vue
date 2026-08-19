@@ -47,6 +47,11 @@ function formatTime(ts: number) {
   return new Date(ts).toLocaleString('zh-CN', { hour12: false })
 }
 
+function projectInitial(name: string) {
+  const text = (name || '项').trim()
+  return text.charAt(0).toUpperCase()
+}
+
 async function refresh() {
   loading.value = true
   error.value = ''
@@ -194,39 +199,61 @@ onMounted(async () => {
     </header>
 
     <main class="body">
-      <section class="panel list-panel">
-        <div class="panel-title">
-          <span>项目列表</span>
+      <section class="panel projects-panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">我的项目</div>
+            <div class="panel-sub">共 {{ items.length }} 个场景</div>
+          </div>
           <button class="btn btn-ghost btn-sm" :disabled="loading" @click="refresh">刷新</button>
         </div>
+
         <div class="create">
           <input v-model="newName" maxlength="40" placeholder="新项目名称" @keydown.enter="createProject" />
           <button class="btn btn-primary btn-sm" :disabled="creating" @click="createProject">
             {{ creating ? '创建中…' : '新建项目' }}
           </button>
         </div>
+
         <p v-if="error" class="error">{{ error }}</p>
-        <p v-if="loading" class="empty">加载中…</p>
-        <p v-else-if="!items.length" class="empty">暂无项目，先新建一个场景工程。</p>
-        <ul v-else class="list">
-          <li
+        <p v-if="loading" class="empty pad">加载中…</p>
+        <p v-else-if="!items.length" class="empty pad">暂无项目，先新建一个场景工程。</p>
+
+        <div v-else class="card-grid">
+          <article
             v-for="item in items"
             :key="item.id"
+            class="project-card"
             :class="{ on: item.id === selectedId }"
             @click="selectProject(item.id)"
+            @dblclick="openInEditor(item.id)"
           >
-            <strong>{{ item.name }}</strong>
-            <span>{{ formatTime(item.updatedAt) }}</span>
-          </li>
-        </ul>
+            <div class="cover">
+              <img v-if="item.thumbnail" class="cover-img" :src="item.thumbnail" :alt="item.name" loading="lazy" />
+              <div v-else class="cover-ph">
+                <span class="cover-letter">{{ projectInitial(item.name) }}</span>
+              </div>
+              <div class="cover-actions">
+                <button class="btn btn-primary btn-sm" @click.stop="openInEditor(item.id)">打开</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <strong class="card-name">{{ item.name }}</strong>
+              <span class="card-time">更新于 {{ formatTime(item.updatedAt) }}</span>
+            </div>
+          </article>
+        </div>
       </section>
 
       <section class="panel detail-panel">
-        <div class="panel-title">
-          <span>场景详情</span>
-        </div>
+        <div class="panel-title">场景详情</div>
         <div v-if="!selected" class="empty pad">从左侧选择一个项目</div>
         <div v-else class="detail">
+          <div class="detail-preview">
+            <img v-if="selected.thumbnail" :src="selected.thumbnail" :alt="selected.name" />
+            <div v-else class="detail-preview-ph">{{ projectInitial(selected.name) }}</div>
+          </div>
+
           <div class="field">
             <label>场景名称</label>
             <div class="row">
@@ -342,21 +369,48 @@ onMounted(async () => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(280px, 360px) 1fr;
+  grid-template-columns: 1fr minmax(300px, 380px);
   gap: 12px;
   padding: 12px;
 }
 .panel {
-  min-height: 0;
-  overflow: auto;
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 12px;
+  min-height: 0;
+}
+.projects-panel {
+  overflow: auto;
+}
+.detail-panel {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.detail-panel .panel-title {
+  flex-shrink: 0;
+  padding: 14px 14px 0;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 14px 0;
+}
+.panel-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.panel-sub {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 2px;
 }
 .create {
   display: flex;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 10px 14px;
+  margin-top: 10px;
   border-bottom: 1px solid var(--border);
 }
 .create input,
@@ -367,27 +421,84 @@ onMounted(async () => {
   border-radius: 8px;
   padding: 6px 8px;
 }
-.list {
-  list-style: none;
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  padding: 14px;
 }
-.list li {
+.project-card {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-1);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.project-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  transform: translateY(-1px);
+}
+.project-card.on {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+.cover {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: #0b1220;
+  overflow: hidden;
+}
+.cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cover-ph {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(99, 102, 241, 0.18));
+}
+.cover-letter {
+  font-size: 32px;
+  font-weight: 700;
+  color: rgba(186, 230, 253, 0.85);
+}
+.cover-actions {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 18, 32, 0.55);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.project-card:hover .cover-actions {
+  opacity: 1;
+}
+.card-body {
+  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 12px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
 }
-.list li:hover {
-  background: rgba(56, 189, 248, 0.06);
-}
-.list li.on {
-  background: rgba(56, 189, 248, 0.12);
-}
-.list strong {
+.card-name {
   font-size: 13px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.list span,
+.card-time {
+  font-size: 11px;
+  color: var(--text-dim);
+}
 .empty,
 .pub-meta {
   font-size: 11px;
@@ -399,13 +510,37 @@ onMounted(async () => {
 .error {
   color: var(--danger);
   font-size: 12px;
-  padding: 8px 12px;
+  padding: 8px 14px;
 }
 .detail {
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.detail-preview {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #0b1220;
+}
+.detail-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.detail-preview-ph {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 48px;
+  font-weight: 700;
+  color: rgba(186, 230, 253, 0.85);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(99, 102, 241, 0.18));
 }
 .row {
   display: flex;
@@ -470,6 +605,17 @@ onMounted(async () => {
 @media (max-width: 860px) {
   .body {
     grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+  }
+  .detail-panel {
+    max-height: 50vh;
+  }
+}
+@media (max-width: 640px) {
+  .card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+    padding: 10px;
   }
 }
 </style>

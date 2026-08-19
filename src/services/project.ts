@@ -117,12 +117,24 @@ function syncBackendFlag() {
   useWorkspaceStore().backendOnline = isBackendOnline()
 }
 
+function captureSceneThumbnail() {
+  const viewer = getViewer()
+  if (!viewer) return
+  try {
+    const thumbnail = viewer.captureThumbnail()
+    if (thumbnail) useSceneStore().updateSettings({ thumbnail })
+  } catch {
+    /* 预览图生成失败不影响保存 */
+  }
+}
+
 export async function persistCurrentProject() {
   const workspace = useWorkspaceStore()
   if (workspace.publishedView) {
     return { project: packProject(), remote: false }
   }
   const scene = useSceneStore()
+  captureSceneThumbnail()
   const project = packProject()
   syncFavoriteIds(project.assets ?? [])
   saveProjectLocal(project)

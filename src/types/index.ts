@@ -94,6 +94,8 @@ export interface SceneSettings {
   bloomRadius: number
   bloomThreshold: number
   activeCameraId: string | null
+  /** 项目中心卡片预览图（JPEG data URL） */
+  thumbnail?: string
 }
 
 export interface SceneNode {

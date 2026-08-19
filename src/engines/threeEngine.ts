@@ -526,6 +526,21 @@ export class ThreeEngine {
     return this.renderer.domElement.toDataURL('image/png')
   }
 
+  captureThumbnail(width = 320): string {
+    const cam = this.renderCamera
+    this.renderer.render(this.scene, cam)
+    const src = this.renderer.domElement
+    const aspect = src.width / src.height || 16 / 9
+    const height = Math.round(width / aspect)
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return this.renderer.domElement.toDataURL('image/jpeg', 0.82)
+    ctx.drawImage(src, 0, 0, width, height)
+    return canvas.toDataURL('image/jpeg', 0.82)
+  }
+
   async exportGLB(): Promise<Blob> {
     const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js')
     const exporter = new GLTFExporter()

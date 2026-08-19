@@ -178,7 +178,10 @@ const upsertProject = db.prepare(`
     updated_at = excluded.updated_at
 `)
 const getProject = db.prepare('SELECT id, name, json, updated_at FROM projects WHERE id = ?')
-const listProjects = db.prepare('SELECT id, name, updated_at FROM projects ORDER BY updated_at DESC')
+const listProjects = db.prepare(`
+  SELECT id, name, updated_at, json_extract(json, '$.settings.thumbnail') AS thumbnail
+  FROM projects ORDER BY updated_at DESC
+`)
 const deleteProject = db.prepare('DELETE FROM projects WHERE id = ?')
 const upsertAsset = db.prepare(`
   INSERT INTO assets (id, project_id, name, format, mime, size, created_at, data)
@@ -335,11 +338,15 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 })
 
 app.get('/api/projects', requireAuth, (_req, res) => {
-  const items = listProjects.all().map((row) => ({
-    id: String(row.id),
-    name: String(row.name || '未命名场景'),
-    updatedAt: Number(row.updated_at || 0),
-  }))
+  const items = listProjects.all().map((row) => {
+    const thumb = row.thumbnail
+    return {
+      id: String(row.id),
+      name: String(row.name || '未命名场景'),
+      updatedAt: Number(row.updated_at || 0),
+      thumbnail: typeof thumb === 'string' && thumb.startsWith('data:') ? thumb : undefined,
+    }
+  })
   sendJson(res, 200, { items })
 })
 
