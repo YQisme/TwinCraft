@@ -56,6 +56,7 @@
 
 ### 协同、版本与发布
 
+- **管理后台**：`/admin` 登录后可创建 / 重命名 / 删除项目，并打开编辑器；可查看项目发布记录。
 - **多人协同（演示）**：房间 ID、在线用户、操作流（加入 / 选择 / 变换 / 导入等）。
 - **版本管理**：提交快照、打标、恢复；节点级 Diff（新增 / 修改 / 删除）。
 - **权限**：管理员 / 编辑者 / 只读预览；只读角色无法进入编辑模式。
@@ -103,7 +104,10 @@ yarn dev
 - 前端 Vite：`http://localhost:5173`（`host: true`，局域网可访问）
 - 后端 API：`http://127.0.0.1:8787`，Vite 将 `/api` 代理到该地址
 
-浏览器打开终端提示的本地地址即可。
+浏览器打开终端提示的本地地址即可。首次进入编辑器 / 后台需登录：
+
+- 管理后台：`/admin`
+- 默认账号：`admin` / `123456`（API 首次启动自动创建）
 
 仅启动某一侧：
 
@@ -254,17 +258,23 @@ scene.getNode('装配线-A')
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/health` | 健康检查，返回 db 路径 |
-| GET | `/api/projects` | 项目列表 |
-| GET | `/api/projects/:id` | 读取项目 JSON（默认 id 为 `default`） |
-| PUT | `/api/projects/:id` | 保存项目（JSON 上限 50MB，不含二进制） |
-| DELETE | `/api/projects/:id` | 删除项目及其资产 |
-| GET | `/api/projects/:id/assets` | 资产元数据列表 |
-| PUT | `/api/projects/:id/assets/:assetId` | 上传模型二进制（上限 512MB） |
-| GET | `/api/projects/:id/assets/:assetId` | 下载模型 |
-| DELETE | `/api/projects/:id/assets/:assetId` | 删除资产 |
+| POST | `/api/auth/login` | 登录，返回 token 与用户 |
+| POST | `/api/auth/logout` | 退出 |
+| GET | `/api/auth/me` | 当前用户（需登录） |
+| GET | `/api/projects` | 项目列表（需登录） |
+| POST | `/api/projects` | 新建空白项目（需登录） |
+| GET | `/api/projects/:id` | 读取项目 JSON（需登录） |
+| PUT | `/api/projects/:id` | 保存项目（需登录，JSON 上限 50MB） |
+| PATCH | `/api/projects/:id` | 重命名项目（需登录） |
+| DELETE | `/api/projects/:id` | 删除项目及其资产（需登录） |
+| GET | `/api/projects/:id/publications` | 项目发布记录（需登录） |
+| GET | `/api/projects/:id/assets` | 资产元数据列表（需登录） |
+| PUT | `/api/projects/:id/assets/:assetId` | 上传模型二进制（需登录，上限 512MB） |
+| GET | `/api/projects/:id/assets/:assetId` | 下载模型（公开，供运行页） |
+| DELETE | `/api/projects/:id/assets/:assetId` | 删除资产（需登录） |
 | GET | `/api/publications/:id` | 读取已发布工程（已下线返回 404） |
-| PUT | `/api/publications/:id` | 发布或更新运行页快照（JSON 上限 50MB） |
-| DELETE | `/api/publications/:id` | 下线（保留记录，链接失效） |
+| PUT | `/api/publications/:id` | 发布或更新运行页快照（需登录） |
+| DELETE | `/api/publications/:id` | 下线（需登录） |
 
 端口被占用时进程会退出并提示先关闭旧的 API 进程。可用环境变量 `PORT` 修改监听端口。
 
@@ -274,7 +284,9 @@ scene.getNode('装配线-A')
 
 | 路径 | 说明 |
 |------|------|
-| `/` | 主工作台（编辑 / 预览） |
+| `/admin/login` | 管理后台登录 |
+| `/admin` | 项目管理（需登录） |
+| `/` | 主工作台（编辑 / 预览，需登录） |
 | `/s/:shareId` | 只读分享预览，仅 3D 场景 |
 | `/p/:publishId` | 已发布运行页，含孪生数据与 HUD |
 

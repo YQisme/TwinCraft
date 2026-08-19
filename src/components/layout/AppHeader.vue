@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ADVANCED_MENUS, PHASE2_MENUS } from '@/data/catalog'
 import { useEditorStore } from '@/stores/editor'
 import { useSceneStore } from '@/stores/scene'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAdvancedStore } from '@/stores/advanced'
+import { useAuthStore } from '@/stores/auth'
 import {
   exportCurrentProject,
   importProjectFile,
@@ -20,6 +22,8 @@ const scene = useSceneStore()
 const workspace = useWorkspaceStore()
 const editor = useEditorStore()
 const advanced = useAdvancedStore()
+const auth = useAuthStore()
+const router = useRouter()
 const fileOpen = ref(false)
 const advancedOpen = ref(false)
 const openInput = ref<HTMLInputElement | null>(null)
@@ -69,6 +73,17 @@ async function goFullscreen() {
   if (!el) return
   if (!document.fullscreenElement) await el.requestFullscreen()
   else await document.exitFullscreen()
+}
+
+async function goAdmin() {
+  if (scene.dirty) await persistCurrentProject()
+  await router.push('/admin')
+}
+
+async function logout() {
+  if (scene.dirty) await persistCurrentProject()
+  await auth.logout()
+  await router.replace('/admin/login')
 }
 </script>
 
@@ -135,6 +150,7 @@ async function goFullscreen() {
     </div>
 
     <div class="actions">
+      <button class="btn btn-ghost btn-sm" @click="goAdmin">后台</button>
       <template v-if="workspace.isPreview">
         <button class="btn btn-ghost btn-sm" @click="goFullscreen">全屏</button>
         <button class="btn btn-ghost btn-sm" @click="workspace.shareOpen = true">分享</button>
@@ -145,6 +161,9 @@ async function goFullscreen() {
         <button class="btn btn-ghost btn-sm" @click="save">保存</button>
         <button class="btn btn-primary btn-sm" @click="workspace.setMode('preview')">播放</button>
       </template>
+      <button class="btn btn-ghost btn-sm" :title="auth.user?.displayName || '退出'" @click="logout">
+        退出
+      </button>
     </div>
   </header>
 </template>

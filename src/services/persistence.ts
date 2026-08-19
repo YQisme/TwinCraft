@@ -1,10 +1,15 @@
 import type { AssetItem, ProjectFile, SceneSnapshot } from '@/types'
 import { idbDelete, idbDeleteThumb, idbGet, idbListIds, idbPut } from './idb'
 import { cloneBuffer, deleteModelBuffer, getModelBuffer, setModelBuffer } from './modelCache'
-import { deleteRemoteAsset, downloadAsset, listRemoteAssets, uploadAsset } from './api'
+import { deleteRemoteAsset, downloadAsset, getProjectId, listRemoteAssets, uploadAsset } from './api'
 
-const SCENE_KEY = 'dt-editor-scene-v1'
+const SCENE_KEY_PREFIX = 'dt-editor-scene-v1'
+const LEGACY_SCENE_KEY = 'dt-editor-scene-v1'
 const FAVORITES_KEY = 'dt-editor-favorites-v1'
+
+function sceneKey(projectId = getProjectId()) {
+  return `${SCENE_KEY_PREFIX}:${projectId}`
+}
 
 export function slimAssetsForPersist(assets: AssetItem[]): AssetItem[] {
   return assets.map(({ thumbnail, ...rest }) => rest)
@@ -104,20 +109,38 @@ export function saveProjectLocal(project: ProjectFile) {
   syncFavoriteIds(project.assets ?? [])
   const slim = slimProjectForPersist(project)
   try {
-    localStorage.setItem(SCENE_KEY, JSON.stringify(slim))
+    localStorage.setItem(sceneKey(), JSON.stringify(slim))
   } catch (err) {
     console.warn('[persistence] 场景写入本机缓存失败', err)
   }
 }
 
 export function loadProjectLocal(): ProjectFile | null {
-  const raw = localStorage.getItem(SCENE_KEY)
-  if (!raw) return null
-  try {
-    return JSON.parse(raw) as ProjectFile
-  } catch {
-    return null
+  const keyed = localStorage.getItem(sceneKey())
+  if (keyed) {
+    try {
+      return JSON.parse(keyed) as ProjectFile
+    } catch {
+      return null
+    }
   }
+  // 兼容旧版单桶缓存，仅迁移到当前项目
+  if (getProjectId() === 'default') {
+    const legacy = localStorage.getItem(LEGACY_SCENE_KEY)
+    if (legacy) {
+      try {
+        localStorage.setItem(sceneKey('default'), legacy)
+        return JSON.parse(legacy) as ProjectFile
+      } catch {
+        return null
+      }
+    }
+  }
+  return null
+}
+
+export function clearProjectLocal(projectId = getProjectId()) {
+  localStorage.removeItem(sceneKey(projectId))
 }
 
 export async function hydrateProjectAssets(
