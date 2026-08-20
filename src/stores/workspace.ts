@@ -12,6 +12,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const shareTitle = ref('数字孪生场景')
   const loading = ref('')
   const backendOnline = ref(false)
+  /** 视口半透明（X-Ray），Alt+Z 切换 */
+  const xrayEnabled = ref(false)
 
   const isEdit = computed(() => mode.value === 'edit')
   const isPreview = computed(() => mode.value === 'preview')
@@ -41,6 +43,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     shareTitle,
     loading,
     backendOnline,
+    xrayEnabled,
     isEdit,
     isPreview,
     setMode,

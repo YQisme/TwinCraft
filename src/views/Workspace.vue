@@ -180,10 +180,22 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (!workspace.isEdit) return
+  if (
+    e.type === 'keydown' &&
+    e.altKey &&
+    !ctrl &&
+    (code === 'KeyZ' || e.key.toLowerCase() === 'z')
+  ) {
+    consume(e)
+    const on = getViewer()?.toggleXray() ?? false
+    workspace.xrayEnabled = on
+    workspace.showToast(on ? '半透明模式已开启 (Alt+Z)' : '半透明模式已关闭')
+    return
+  }
   if (tryTransformShortcut(e)) return
   if (e.type !== 'keydown') return
 
-  if (!ctrl && (code === 'KeyF' || e.key.toLowerCase() === 'f')) {
+  if (!ctrl && !e.altKey && (code === 'KeyF' || e.key.toLowerCase() === 'f')) {
     consume(e)
     if (scene.selectedId) getViewer()?.focus(scene.selectedId)
     else workspace.showToast('请先选中物体再聚焦')
@@ -304,7 +316,7 @@ onUnmounted(() => {
           {{
             workspace.isPreview
               ? '预览 / 运行 · 数据已接入'
-              : '点击视口后 W/E/R 或 1/2/3 变换 · 左键选择 · 拖动旋转 · 滚轮缩放'
+              : '点击视口后 W/E/R 变换 · Alt+Z 半透明 · 左键选择 · 拖动旋转 · 滚轮缩放'
           }}
         </div>
         <div v-if="twin.alarms[0] && workspace.isPreview" class="alarm" :class="twin.alarms[0].level">

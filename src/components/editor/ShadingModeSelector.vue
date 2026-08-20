@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getViewer } from '@/engines/viewerBridge'
+import { useWorkspaceStore } from '@/stores/workspace'
 import type { ViewportShadingMode } from '@/types'
+
+const workspace = useWorkspaceStore()
 
 const modes: { id: ViewportShadingMode; label: string; desc: string }[] = [
   { id: 'wireframe', label: '线框', desc: '观察拓扑布线' },
@@ -20,8 +23,17 @@ function setMode(mode: ViewportShadingMode) {
   open.value = false
 }
 
+function toggleXray() {
+  const on = getViewer()?.toggleXray() ?? false
+  workspace.xrayEnabled = on
+}
+
 function toggle() {
   open.value = !open.value
+  if (open.value) {
+    shadingMode.value = getViewer()?.getShadingMode() ?? 'material'
+    workspace.xrayEnabled = getViewer()?.isXray() ?? false
+  }
 }
 
 function onDocPointerDown(e: PointerEvent) {
@@ -32,7 +44,10 @@ function onDocPointerDown(e: PointerEvent) {
 
 const rootEl = ref<HTMLElement | null>(null)
 
-onMounted(() => window.addEventListener('pointerdown', onDocPointerDown, true))
+onMounted(() => {
+  workspace.xrayEnabled = getViewer()?.isXray() ?? false
+  window.addEventListener('pointerdown', onDocPointerDown, true)
+})
 onUnmounted(() => window.removeEventListener('pointerdown', onDocPointerDown, true))
 </script>
 
@@ -98,6 +113,7 @@ onUnmounted(() => window.removeEventListener('pointerdown', onDocPointerDown, tr
         </svg>
       </span>
       <span class="label">{{ current.label }}</span>
+      <span v-if="workspace.xrayEnabled" class="xray-tag">半透</span>
       <span class="caret" aria-hidden="true">▾</span>
     </button>
 
@@ -168,6 +184,28 @@ onUnmounted(() => window.removeEventListener('pointerdown', onDocPointerDown, tr
           <span class="desc">{{ m.desc }}</span>
         </span>
       </button>
+
+      <div class="sep" aria-hidden="true" />
+
+      <button
+        type="button"
+        class="item"
+        :class="{ on: workspace.xrayEnabled }"
+        title="半透明模式 (Alt+Z)"
+        @click="toggleXray"
+      >
+        <span class="ico xray-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="8" fill="currentColor" opacity="0.22" />
+            <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.4" />
+            <path d="M7 12h10M12 7v10" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.55" />
+          </svg>
+        </span>
+        <span class="text">
+          <span class="name">半透明</span>
+          <span class="desc">透视遮挡 · Alt+Z</span>
+        </span>
+      </button>
     </div>
   </div>
 </template>
@@ -214,6 +252,14 @@ onUnmounted(() => window.removeEventListener('pointerdown', onDocPointerDown, tr
   font-size: 12px;
   white-space: nowrap;
 }
+.xray-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: var(--primary);
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
 .caret {
   font-size: 10px;
   opacity: 0.7;
@@ -234,6 +280,11 @@ onUnmounted(() => window.removeEventListener('pointerdown', onDocPointerDown, tr
   flex-direction: column;
   gap: 2px;
 }
+.sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
 .item {
   display: flex;
   align-items: center;
@@ -253,6 +304,9 @@ onUnmounted(() => window.removeEventListener('pointerdown', onDocPointerDown, tr
 }
 .item.on {
   background: rgba(56, 189, 248, 0.16);
+  color: var(--primary);
+}
+.xray-ico {
   color: var(--primary);
 }
 .text {

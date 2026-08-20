@@ -99,10 +99,15 @@ export class ThreeEngine {
   private activeCameraId: string | null = null
   private viewMode: EditorViewMode = 'perspective'
   private shadingMode: ViewportShadingMode = 'material'
+  private xrayEnabled = false
   private lastSettings: SceneSettings | null = null
   private wantShadows = true
   private sceneLightMul = 1
   private readonly matStash = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>()
+  private readonly opacityStash = new WeakMap<
+    THREE.Material,
+    { opacity: number; transparent: boolean; depthWrite: boolean }
+  >()
   private readonly solidMat = new THREE.MeshLambertMaterial({
     color: 0xb8c0cc,
     emissive: 0x1a222e,
@@ -793,6 +798,22 @@ export class ThreeEngine {
     this.applyShadingMode()
   }
 
+  isXray(): boolean {
+    return this.xrayEnabled
+  }
+
+  setXray(enabled: boolean) {
+    if (this.xrayEnabled === enabled) return
+    this.xrayEnabled = enabled
+    this.applyXray()
+  }
+
+  toggleXray(): boolean {
+    this.xrayEnabled = !this.xrayEnabled
+    this.applyXray()
+    return this.xrayEnabled
+  }
+
   private applyShadingMode() {
     const s = this.lastSettings
     // 先按场景设置恢复基线，再叠加着色模式
@@ -880,6 +901,56 @@ export class ThreeEngine {
         mesh.material = this.solidMat
       } else {
         this.restoreMeshMaterial(mesh)
+      }
+    }
+
+    for (const obj of this.meshMap.values()) obj.traverse(visit)
+    visit(this.ground)
+    this.applyXray()
+  }
+
+  private applyXray() {
+    const on = this.xrayEnabled
+    const xrayOpacity = 0.3
+
+    this.solidMat.transparent = on
+    this.solidMat.opacity = on ? xrayOpacity : 1
+    this.solidMat.depthWrite = !on
+    this.solidMat.needsUpdate = true
+
+    this.wireMat.transparent = on
+    this.wireMat.opacity = on ? 0.5 : 1
+    this.wireMat.depthWrite = !on
+    this.wireMat.needsUpdate = true
+
+    const visit = (obj: THREE.Object3D) => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh || mesh.userData.helper) return
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const mat of mats) {
+        if (!mat || mat === this.solidMat || mat === this.wireMat) continue
+        if (on) {
+          if (!this.opacityStash.has(mat)) {
+            this.opacityStash.set(mat, {
+              opacity: mat.opacity,
+              transparent: mat.transparent,
+              depthWrite: mat.depthWrite,
+            })
+          }
+          const stash = this.opacityStash.get(mat)!
+          mat.transparent = true
+          mat.opacity = Math.min(stash.opacity, xrayOpacity)
+          mat.depthWrite = false
+          mat.needsUpdate = true
+        } else {
+          const stash = this.opacityStash.get(mat)
+          if (!stash) continue
+          mat.opacity = stash.opacity
+          mat.transparent = stash.transparent
+          mat.depthWrite = stash.depthWrite
+          mat.needsUpdate = true
+          this.opacityStash.delete(mat)
+        }
       }
     }
 
@@ -1310,14 +1381,24 @@ export class ThreeEngine {
       const mesh = child as THREE.Mesh
       if (!mesh.isMesh) return
       this.restoreMeshMaterial(mesh)
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const mat of mats) {
+        if (!mat || mat === this.solidMat || mat === this.wireMat) continue
+        const stash = this.opacityStash.get(mat)
+        if (stash) {
+          mat.opacity = stash.opacity
+          mat.transparent = stash.transparent
+          mat.depthWrite = stash.depthWrite
+          this.opacityStash.delete(mat)
+        }
+      }
       if (mesh.geometry) mesh.geometry.dispose()
-      const mat = mesh.material
-      if (Array.isArray(mat)) {
-        mat.forEach((m) => {
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach((m) => {
           if (m !== this.solidMat && m !== this.wireMat) m.dispose()
         })
-      } else if (mat && mat !== this.solidMat && mat !== this.wireMat) {
-        mat.dispose()
+      } else if (mesh.material && mesh.material !== this.solidMat && mesh.material !== this.wireMat) {
+        mesh.material.dispose()
       }
     })
   }
