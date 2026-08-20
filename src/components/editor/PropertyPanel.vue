@@ -5,6 +5,7 @@ import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
 import { getViewer } from '@/engines/viewerBridge'
 import { formatBytes } from '@/services/lightweight'
+import ScrubNumberInput from '@/components/ui/ScrubNumberInput.vue'
 import type { SkyboxPreset } from '@/types'
 
 const scene = useSceneStore()
@@ -37,9 +38,8 @@ function updateName(e: Event) {
   scene.renameNode(selectedNode.value.id, (e.target as HTMLInputElement).value)
 }
 
-function updateAxis(kind: 'position' | 'rotation' | 'scale', axis: 'x' | 'y' | 'z', e: Event) {
+function updateAxis(kind: 'position' | 'rotation' | 'scale', axis: 'x' | 'y' | 'z', val: number) {
   if (!selectedNode.value) return
-  const val = Number((e.target as HTMLInputElement).value)
   if (Number.isNaN(val)) return
   const next = { ...selectedNode.value[kind], [axis]: val }
   scene.updateTransform(selectedNode.value.id, { [kind]: next })
@@ -187,25 +187,25 @@ const bindHint = '{{Temperature}}'
       <div class="field">
         <label>位置</label>
         <div class="vec3-row">
-          <input type="number" step="0.1" :value="selectedNode.position.x" @change="updateAxis('position', 'x', $event)" />
-          <input type="number" step="0.1" :value="selectedNode.position.y" @change="updateAxis('position', 'y', $event)" />
-          <input type="number" step="0.1" :value="selectedNode.position.z" @change="updateAxis('position', 'z', $event)" />
+          <ScrubNumberInput axis="X" :model-value="selectedNode.position.x" :step="0.1" :disabled="selectedNode.locked" @update:model-value="updateAxis('position', 'x', $event)" />
+          <ScrubNumberInput axis="Y" :model-value="selectedNode.position.y" :step="0.1" :disabled="selectedNode.locked" @update:model-value="updateAxis('position', 'y', $event)" />
+          <ScrubNumberInput axis="Z" :model-value="selectedNode.position.z" :step="0.1" :disabled="selectedNode.locked" @update:model-value="updateAxis('position', 'z', $event)" />
         </div>
       </div>
       <div class="field">
         <label>旋转 (°)</label>
         <div class="vec3-row">
-          <input type="number" step="1" :value="selectedNode.rotation.x" @change="updateAxis('rotation', 'x', $event)" />
-          <input type="number" step="1" :value="selectedNode.rotation.y" @change="updateAxis('rotation', 'y', $event)" />
-          <input type="number" step="1" :value="selectedNode.rotation.z" @change="updateAxis('rotation', 'z', $event)" />
+          <ScrubNumberInput axis="X" :model-value="selectedNode.rotation.x" :step="1" :precision="1" :disabled="selectedNode.locked" @update:model-value="updateAxis('rotation', 'x', $event)" />
+          <ScrubNumberInput axis="Y" :model-value="selectedNode.rotation.y" :step="1" :precision="1" :disabled="selectedNode.locked" @update:model-value="updateAxis('rotation', 'y', $event)" />
+          <ScrubNumberInput axis="Z" :model-value="selectedNode.rotation.z" :step="1" :precision="1" :disabled="selectedNode.locked" @update:model-value="updateAxis('rotation', 'z', $event)" />
         </div>
       </div>
       <div class="field">
         <label>缩放</label>
         <div class="vec3-row">
-          <input type="number" step="0.1" :value="selectedNode.scale.x" @change="updateAxis('scale', 'x', $event)" />
-          <input type="number" step="0.1" :value="selectedNode.scale.y" @change="updateAxis('scale', 'y', $event)" />
-          <input type="number" step="0.1" :value="selectedNode.scale.z" @change="updateAxis('scale', 'z', $event)" />
+          <ScrubNumberInput axis="X" :model-value="selectedNode.scale.x" :step="0.1" :min="0.01" :disabled="selectedNode.locked" @update:model-value="updateAxis('scale', 'x', $event)" />
+          <ScrubNumberInput axis="Y" :model-value="selectedNode.scale.y" :step="0.1" :min="0.01" :disabled="selectedNode.locked" @update:model-value="updateAxis('scale', 'y', $event)" />
+          <ScrubNumberInput axis="Z" :model-value="selectedNode.scale.z" :step="0.1" :min="0.01" :disabled="selectedNode.locked" @update:model-value="updateAxis('scale', 'z', $event)" />
         </div>
       </div>
 
