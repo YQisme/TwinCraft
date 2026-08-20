@@ -13,7 +13,7 @@ import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
 import ViewModeSelector from '@/components/editor/ViewModeSelector.vue'
 import ShadingModeSelector from '@/components/editor/ShadingModeSelector.vue'
-import { PRIMITIVE_KINDS } from '@/data/catalog'
+import { PRIMITIVE_KINDS, PRESET_MATERIALS } from '@/data/catalog'
 import type { LightKind, PrimitiveKind } from '@/types'
 
 const container = ref<HTMLElement | null>(null)
@@ -148,13 +148,28 @@ function onDrop(e: DragEvent) {
   const lightRaw =
     e.dataTransfer?.getData('application/x-dt-light') ||
     (text.startsWith('light:') ? text.slice(6) : '')
+  const presetMatId =
+    e.dataTransfer?.getData('application/x-dt-preset-material') ||
+    (text.startsWith('preset-material:') ? text.slice(16) : '')
   const assetId =
     e.dataTransfer?.getData('application/x-dt-asset') ||
     (text.startsWith('asset:') ? text.slice(6) : '')
-  if (libraryId) scene.addLibraryModel(libraryId, pos)
-  else if (assetId) {
+
+  if (libraryId) {
+    scene.addLibraryModel(libraryId, pos)
+    return
+  }
+
+  if (presetMatId) {
+    const preset = PRESET_MATERIALS.find((m) => m.id === presetMatId)
+    if (preset) dropMaterial(preset.material, preset.name, e.clientX, e.clientY, pos)
+    return
+  }
+
+  if (assetId) {
     const asset = useAssetStore().items.find((a) => a.id === assetId)
-    if (asset) {
+    if (!asset) return
+    if (asset.kind === 'model') {
       scene.addImportedModel({
         name: asset.name,
         assetId: asset.id,
@@ -163,12 +178,69 @@ function onDrop(e: DragEvent) {
         format: asset.format ?? 'glb',
         position: pos,
       })
+    } else if (asset.kind === 'material' && asset.material) {
+      dropMaterial(asset.material, asset.name, e.clientX, e.clientY, pos)
+    } else if (asset.kind === 'image' || asset.kind === 'sequence') {
+      const mapUrl = asset.url || asset.thumbnail
+      if (!mapUrl) {
+        workspace.showToast('该素材缺少可显示的图片数据')
+        return
+      }
+      scene.addMediaPlane({
+        name: asset.name,
+        mapUrl,
+        assetId: asset.id,
+        assetKind: asset.kind,
+        position: { x: pos.x, y: 1.2, z: pos.z },
+        frameInterval: asset.frameInterval,
+      })
+    } else if (asset.kind === 'video') {
+      const url = asset.url || asset.thumbnail || ''
+      if (!url) {
+        workspace.showToast('该视频素材缺少可播放地址')
+        return
+      }
+      useAdvancedStore().addMedia('video', {
+        name: asset.name,
+        url,
+        x: pos.x,
+        y: 2.2,
+        z: pos.z,
+      })
     }
-  } else if (isLightKind(lightRaw)) {
+    return
+  }
+
+  if (isLightKind(lightRaw)) {
     scene.addLight(lightRaw, { x: pos.x, y: lightDropHeight(lightRaw), z: pos.z })
   } else if (isPrimitiveKind(primitiveRaw)) {
     scene.addPrimitive(primitiveRaw, pos)
   }
+}
+
+function dropMaterial(
+  material: import('@/types').MaterialProps,
+  name: string,
+  clientX: number,
+  clientY: number,
+  ground: { x: number; y: number; z: number },
+) {
+  const hitId = engine?.pickNodeAt(clientX, clientY)
+  if (hitId) {
+    const node = scene.nodes[hitId]
+    if (node && (node.type === 'primitive' || node.libraryId || node.material)) {
+      scene.select(hitId)
+      scene.updateMaterial(hitId, material)
+      workspace.showToast(`已将「${name}」应用到选中物体`)
+      return
+    }
+  }
+  scene.addMaterialSwatch(material, name, {
+    x: ground.x,
+    y: 0.5,
+    z: ground.z,
+  })
+  workspace.showToast(`已放置「${name}」样板`)
 }
 
 function onDragOver(e: DragEvent) {

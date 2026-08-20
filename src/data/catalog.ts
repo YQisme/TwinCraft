@@ -1,4 +1,4 @@
-import type { LeftTool, LightKind, Phase2Menu, PrimitiveKind } from '@/types'
+import type { LeftTool, LightKind, MaterialProps, Phase2Menu, PrimitiveKind } from '@/types'
 
 export interface LibraryModel {
   id: string
@@ -15,6 +15,73 @@ export const MODEL_LIBRARY: LibraryModel[] = [
   { id: 'transformer', name: '变压器', category: '设备', color: '#a78bfa', desc: '配电变压器' },
   { id: 'robot', name: '机器人', category: '设备', color: '#34d399', desc: '六轴工业机器人' },
   { id: 'cctv', name: '摄像头', category: '设备', color: '#fb7185', desc: '监控摄像机' },
+]
+
+/** 素材库 · 预设材质 */
+export interface PresetMaterial {
+  id: string
+  name: string
+  desc: string
+  material: MaterialProps
+}
+
+export const PRESET_MATERIALS: PresetMaterial[] = [
+  {
+    id: 'mat-steel',
+    name: '不锈钢',
+    desc: '高金属度冷灰',
+    material: { color: '#c0c8d0', opacity: 1, metalness: 0.92, roughness: 0.28, emissive: '#000000', emissiveIntensity: 0 },
+  },
+  {
+    id: 'mat-painted',
+    name: '工业漆蓝',
+    desc: '设备外壳涂层',
+    material: { color: '#2563eb', opacity: 1, metalness: 0.15, roughness: 0.55, emissive: '#000000', emissiveIntensity: 0 },
+  },
+  {
+    id: 'mat-plastic',
+    name: '工程塑料',
+    desc: '哑光塑料件',
+    material: { color: '#94a3b8', opacity: 1, metalness: 0.05, roughness: 0.72, emissive: '#000000', emissiveIntensity: 0 },
+  },
+  {
+    id: 'mat-rubber',
+    name: '橡胶',
+    desc: '深色磨砂',
+    material: { color: '#1e293b', opacity: 1, metalness: 0, roughness: 0.9, emissive: '#000000', emissiveIntensity: 0 },
+  },
+  {
+    id: 'mat-glass',
+    name: '玻璃',
+    desc: '半透明面板',
+    material: { color: '#bae6fd', opacity: 0.35, metalness: 0.1, roughness: 0.05, emissive: '#000000', emissiveIntensity: 0 },
+  },
+  {
+    id: 'mat-emissive',
+    name: '指示灯',
+    desc: '自发光绿色',
+    material: { color: '#22c55e', opacity: 1, metalness: 0.2, roughness: 0.4, emissive: '#22c55e', emissiveIntensity: 1.2 },
+  },
+  {
+    id: 'mat-copper',
+    name: '铜',
+    desc: '导电金属',
+    material: { color: '#b87333', opacity: 1, metalness: 0.95, roughness: 0.35, emissive: '#000000', emissiveIntensity: 0 },
+  },
+  {
+    id: 'mat-concrete',
+    name: '水泥',
+    desc: '地面 / 墙体',
+    material: { color: '#9ca3af', opacity: 1, metalness: 0, roughness: 0.95, emissive: '#000000', emissiveIntensity: 0 },
+  },
+]
+
+/** 素材库子库标签 */
+export const ASSET_LIBRARY_TABS: Array<{ id: 'material' | 'image' | 'video' | 'sequence'; label: string }> = [
+  { id: 'material', label: '材质库' },
+  { id: 'image', label: '图片库' },
+  { id: 'video', label: '视频库' },
+  { id: 'sequence', label: '序列帧库' },
 ]
 
 export const PRIMITIVE_KINDS: PrimitiveKind[] = [

@@ -662,6 +662,49 @@ export const useSceneStore = defineStore('scene', () => {
     })
   }
 
+  /** 图片 / 序列帧拖入场景：立式贴图平面 */
+  function addMediaPlane(input: {
+    name: string
+    mapUrl: string
+    assetId?: string
+    assetKind?: 'image' | 'sequence'
+    position?: Vec3
+    frameInterval?: number
+  }) {
+    const props = defaultPrimitiveProps('plane')
+    props.length = 2.4
+    props.width = 1.35
+    return addNode({
+      name: nextName(input.name),
+      type: 'primitive',
+      primitive: 'plane',
+      primitiveProps: props,
+      position: input.position ?? vec3(0, 1.2, 0),
+      scale: vec3(1, 1, 1),
+      material: defaultMaterial('#ffffff'),
+      meta: {
+        mapUrl: input.mapUrl,
+        assetId: input.assetId,
+        assetKind: input.assetKind ?? 'image',
+        frameInterval: input.frameInterval,
+      },
+    })
+  }
+
+  /** 材质拖到空地时生成样板立方体 */
+  function addMaterialSwatch(material: MaterialProps, name: string, position?: Vec3) {
+    const props = defaultPrimitiveProps('cube')
+    return addNode({
+      name: nextName(name),
+      type: 'primitive',
+      primitive: 'cube',
+      primitiveProps: props,
+      position: position ?? vec3(0, props.height / 2, 0),
+      scale: vec3(1, 1, 1),
+      material: { ...defaultMaterial(), ...material },
+    })
+  }
+
   function addImportedModel(input: {
     name: string
     assetId: string
@@ -840,6 +883,8 @@ export const useSceneStore = defineStore('scene', () => {
     addCamera,
     addLibraryModel,
     addImportedModel,
+    addMediaPlane,
+    addMaterialSwatch,
     addGroup,
     nextName,
     getSnapshot,

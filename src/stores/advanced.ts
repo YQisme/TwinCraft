@@ -111,7 +111,7 @@ export const useAdvancedStore = defineStore('advanced', () => {
     mark()
   }
 
-  function addMedia(kind: 'video' | 'audio') {
+  function addMedia(kind: 'video' | 'audio', partial?: Partial<Omit<MediaItem, 'id' | 'kind'>>) {
     const item: MediaItem = {
       id: uuid(),
       name: kind === 'video' ? '监控画面' : '环境音',
@@ -123,6 +123,7 @@ export const useAdvancedStore = defineStore('advanced', () => {
       playing: true,
       loop: true,
       volume: 0.4,
+      ...partial,
     }
     state.value.media.push(item)
     mark()

@@ -34,7 +34,17 @@ export type PrimitiveSizeMode = 'uniform' | 'separate'
 
 export type LightKind = 'directional' | 'point' | 'spot' | 'hemisphere'
 
-export type AssetKind = 'model' | 'texture' | 'material' | 'hdr' | 'audio' | 'video' | 'ui'
+/** 模型走模型库；素材库为材质 / 图片 / 视频 / 序列帧（其余为兼容旧数据） */
+export type AssetKind =
+  | 'model'
+  | 'material'
+  | 'image'
+  | 'video'
+  | 'sequence'
+  | 'texture'
+  | 'hdr'
+  | 'audio'
+  | 'ui'
 
 export type SkyboxPreset = 'none' | 'color' | 'studio' | 'dusk' | 'industrial'
 
@@ -213,8 +223,17 @@ export interface AssetItem {
   mime?: string
   size: number
   createdAt: number
+  /** @deprecated 模型已统一在模型库展示，不再依赖星标 */
   favorite?: boolean
   thumbnail?: string
+  /** 图片 / 视频 / 序列帧等媒体源（data URL 或远程地址） */
+  url?: string
+  /** 材质库条目参数（kind === 'material'） */
+  material?: MaterialProps
+  /** 序列帧：帧数 */
+  frameCount?: number
+  /** 序列帧：帧间隔（毫秒） */
+  frameInterval?: number
 }
 
 export interface ProjectFile {

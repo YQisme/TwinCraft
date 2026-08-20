@@ -26,6 +26,7 @@ import {
   createPlaceholderModel,
   createPrimitiveObject,
   stampNodeId,
+  syncMapUrl,
 } from './objectFactory'
 import {
   createTextGeometry,
@@ -327,10 +328,15 @@ export class ThreeEngine {
   }
 
   private pickId(ev: MouseEvent): string | null {
+    return this.pickNodeAt(ev.clientX, ev.clientY)
+  }
+
+  /** 屏幕坐标拾取场景节点（用于拖放应用材质等） */
+  pickNodeAt(clientX: number, clientY: number): string | null {
     const rect = this.renderer.domElement.getBoundingClientRect()
     const mouse = new THREE.Vector2(
-      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
     )
     const raycaster = new THREE.Raycaster()
     raycaster.setFromCamera(mouse, this.renderCamera)
@@ -1318,6 +1324,8 @@ export class ThreeEngine {
         const raw = this.resolveEditableMaterial(mesh)
         const mat = (Array.isArray(raw) ? raw[0] : raw) as THREE.MeshStandardMaterial
         if (mat?.isMeshStandardMaterial) applyStandardMaterial(mat, node.material)
+        const mapUrl = typeof node.meta?.mapUrl === 'string' ? node.meta.mapUrl : undefined
+        if (node.type === 'primitive') syncMapUrl(mesh, mapUrl)
       })
     }
 

@@ -102,9 +102,9 @@ function hydrateStoreThumbnails() {
     assets.setThumbnail(id, url)
   }
   void (async () => {
-    await hydrateAssetThumbnails(assets.favorites, apply)
+    await hydrateAssetThumbnails(assets.models, apply)
     await hydrateAssetThumbnails(
-      assets.items.filter((item) => !item.favorite),
+      assets.items.filter((item) => item.kind !== 'model' && !item.thumbnail),
       apply,
     )
   })()

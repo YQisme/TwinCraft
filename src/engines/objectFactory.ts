@@ -107,14 +107,22 @@ export function createPrimitiveObject(node: SceneNode): THREE.Object3D {
 
   const geo = createPrimitiveGeometryFromProps(props)
   const mat = makeStandard(node.material)
+  const mapUrl = typeof node.meta?.mapUrl === 'string' ? node.meta.mapUrl : ''
+  if (mapUrl) applyMapUrl(mat, mapUrl)
+
   const m = new THREE.Mesh(geo, mat)
   m.castShadow = true
   m.receiveShadow = true
   m.userData.tint = true
 
-  if (props.kind === 'plane' || props.kind === 'disc') {
+  const mediaPlane = !!mapUrl && props.kind === 'plane'
+  if ((props.kind === 'plane' || props.kind === 'disc') && !mediaPlane) {
     m.rotation.x = -Math.PI / 2
     m.castShadow = false
+  }
+  if (mediaPlane) {
+    m.castShadow = false
+    m.receiveShadow = false
   }
   if (props.kind === 'terrain') {
     m.castShadow = true
@@ -126,7 +134,36 @@ export function createPrimitiveObject(node: SceneNode): THREE.Object3D {
 
   m.userData.nodeId = node.id
   m.userData.primitive = props.kind
+  m.userData.mapUrl = mapUrl || undefined
   return m
+}
+
+const textureCache = new Map<string, THREE.Texture>()
+
+function applyMapUrl(mat: THREE.MeshStandardMaterial, url: string) {
+  let tex = textureCache.get(url)
+  if (!tex) {
+    tex = new THREE.TextureLoader().load(url)
+    tex.colorSpace = THREE.SRGBColorSpace
+    textureCache.set(url, tex)
+  }
+  mat.map = tex
+  mat.color.set('#ffffff')
+  mat.needsUpdate = true
+}
+
+export function syncMapUrl(mesh: THREE.Mesh, mapUrl: string | undefined) {
+  const mat = mesh.material as THREE.MeshStandardMaterial
+  if (!mat?.isMeshStandardMaterial) return
+  const prev = mesh.userData.mapUrl as string | undefined
+  if (prev === mapUrl) return
+  mesh.userData.mapUrl = mapUrl
+  if (!mapUrl) {
+    mat.map = null
+    mat.needsUpdate = true
+    return
+  }
+  applyMapUrl(mat, mapUrl)
 }
 
 export function createEquipmentObject(node: SceneNode): THREE.Group {
