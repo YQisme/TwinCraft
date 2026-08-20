@@ -6,9 +6,9 @@ import type { TransformMode } from '@/types'
 const scene = useSceneStore()
 
 const transforms: { id: TransformMode; label: string; key: string }[] = [
-  { id: 'translate', label: '移动', key: 'W' },
-  { id: 'rotate', label: '旋转', key: 'E' },
-  { id: 'scale', label: '缩放', key: 'R' },
+  { id: 'translate', label: '移动', key: 'W / 1' },
+  { id: 'rotate', label: '旋转', key: 'E / 2' },
+  { id: 'scale', label: '缩放', key: 'R / 3' },
 ]
 
 function focus() {
@@ -24,13 +24,14 @@ function focus() {
         :key="t.id"
         class="seg"
         :class="{ active: scene.transformMode === t.id }"
+        type="button"
         :title="`${t.label} (${t.key})`"
         @click="scene.setTransformMode(t.id)"
       >
         {{ t.label }}
       </button>
     </div>
-    <button class="seg" :disabled="!scene.selectedId" title="聚焦选中 (F)" @click="focus">聚焦</button>
+    <button type="button" class="seg" :disabled="!scene.selectedId" title="聚焦选中 (F)" @click="focus">聚焦</button>
   </div>
 </template>
 

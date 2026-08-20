@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import StatusBar from '@/components/layout/StatusBar.vue'
 import LeftToolbar from '@/components/layout/LeftToolbar.vue'
@@ -10,6 +10,7 @@ import LibraryPanel from '@/components/library/LibraryPanel.vue'
 import TwinDrawer from '@/components/twin/TwinDrawer.vue'
 import TimelineBar from '@/components/twin/TimelineBar.vue'
 import HudLayer from '@/components/overlay/HudLayer.vue'
+import InputHint from '@/components/overlay/InputHint.vue'
 import ShareDialog from '@/components/preview/ShareDialog.vue'
 import ExportMenu from '@/components/preview/ExportMenu.vue'
 import { useSceneStore } from '@/stores/scene'
@@ -19,11 +20,18 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { persistCurrentProject, restoreLastProject } from '@/services/project'
 import { getViewer } from '@/engines/viewerBridge'
 import { startTwinRuntime, stopTwinRuntime } from '@/runtime/twinRuntime'
+import type { TransformMode } from '@/types'
 
 const scene = useSceneStore()
 const twin = useTwinStore()
 const advanced = useAdvancedStore()
 const workspace = useWorkspaceStore()
+const hotkeyTrap = ref<HTMLInputElement | null>(null)
+
+function focusHotkeyTrap() {
+  if (!workspace.isEdit) return
+  hotkeyTrap.value?.focus({ preventScroll: true })
+}
 
 let saveTimer = 0
 watch(
@@ -51,39 +59,128 @@ watch(
   () => workspace.mode,
   (mode) => {
     if (mode === 'preview') startTwinRuntime()
-    else stopTwinRuntime(true)
+    else {
+      stopTwinRuntime(true)
+      requestAnimationFrame(() => focusHotkeyTrap())
+    }
   },
 )
 
+function isHotkeyTrap(target: EventTarget | null) {
+  return target instanceof HTMLElement && target.dataset.hotkeyTrap === 'true'
+}
+
+function isTextEntryTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement) || isHotkeyTrap(target)) return false
+  if (target instanceof HTMLInputElement) {
+    const type = target.type
+    if (['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden'].includes(type)) {
+      return false
+    }
+    return !target.disabled
+  }
+  if (target instanceof HTMLTextAreaElement) return !target.disabled
+  if (target instanceof HTMLSelectElement) return true
+  return target.isContentEditable || Boolean(target.closest('[contenteditable="true"]'))
+}
+
+function consume(e: KeyboardEvent) {
+  e.preventDefault()
+  e.stopPropagation()
+  e.stopImmediatePropagation()
+}
+
+function applyTransformMode(mode: TransformMode, label: string) {
+  scene.setTransformMode(mode)
+  if (!scene.selectedId) workspace.showToast(`已切换${label}，请先选中物体`)
+}
+
+function shortcutToken(e: KeyboardEvent) {
+  if (e.code === 'Digit1' || e.key === '1') return '1'
+  if (e.code === 'Digit2' || e.key === '2') return '2'
+  if (e.code === 'Digit3' || e.key === '3') return '3'
+  if (e.code.startsWith('Key') && e.code.length === 4) return e.code.slice(3).toLowerCase()
+  if (e.key.length === 1) return e.key.toLowerCase()
+  return ''
+}
+
+const transformByToken: Record<string, { mode: TransformMode; label: string }> = {
+  w: { mode: 'translate', label: '移动' },
+  e: { mode: 'rotate', label: '旋转' },
+  r: { mode: 'scale', label: '缩放' },
+  '1': { mode: 'translate', label: '移动' },
+  '2': { mode: 'rotate', label: '旋转' },
+  '3': { mode: 'scale', label: '缩放' },
+}
+
+let lastTransformToken = ''
+let lastTransformAt = 0
+
+function tryTransformShortcut(e: KeyboardEvent) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false
+  const token = shortcutToken(e)
+  const hit = transformByToken[token]
+  if (!hit) return false
+  const now = Date.now()
+  if (lastTransformToken === token && now - lastTransformAt < 450) {
+    consume(e)
+    return true
+  }
+  lastTransformToken = token
+  lastTransformAt = now
+  consume(e)
+  applyTransformMode(hit.mode, hit.label)
+  return true
+}
+
 function onKey(e: KeyboardEvent) {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  if (isTextEntryTarget(e.target)) return
   const ctrl = e.ctrlKey || e.metaKey
-  if (ctrl && e.key.toLowerCase() === 's') {
-    e.preventDefault()
+  const code = e.code
+
+  if (e.type === 'keydown' && ctrl && (code === 'KeyS' || e.key.toLowerCase() === 's')) {
+    consume(e)
     void persistCurrentProject().then((result) =>
       workspace.showToast(result.remote ? '场景和模型已保存到后台数据库' : '后台未连接，已保存到本机'),
     )
     return
   }
   if (!workspace.isEdit) return
-  if (e.key === 'w' || e.key === 'W') scene.setTransformMode('translate')
-  if (e.key === 'e' || e.key === 'E') scene.setTransformMode('rotate')
-  if (e.key === 'r' || e.key === 'R') scene.setTransformMode('scale')
-  if (e.key === 'f' || e.key === 'F') {
+  if (tryTransformShortcut(e)) return
+  if (e.type !== 'keydown') return
+
+  if (!ctrl && (code === 'KeyF' || e.key.toLowerCase() === 'f')) {
+    consume(e)
     if (scene.selectedId) getViewer()?.focus(scene.selectedId)
+    else workspace.showToast('请先选中物体再聚焦')
+    return
   }
-  if (ctrl && e.key.toLowerCase() === 'd') {
-    e.preventDefault()
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (scene.selectedId || twin.selectedWidgetId) consume(e)
+    if (scene.selectedId) scene.removeNode(scene.selectedId)
+    if (twin.selectedWidgetId) twin.removeWidget(twin.selectedWidgetId)
+    return
+  }
+
+  if (ctrl && (code === 'KeyD' || e.key.toLowerCase() === 'd')) {
+    consume(e)
     if (scene.selectedId) scene.duplicateNode(scene.selectedId)
+    return
   }
-  if (ctrl && e.key.toLowerCase() === 'c') scene.copySelected()
-  if (ctrl && e.key.toLowerCase() === 'v') scene.pasteClipboard()
-  if ((e.key === 'Delete' || e.key === 'Backspace') && scene.selectedId) {
-    scene.removeNode(scene.selectedId)
+  if (ctrl && (code === 'KeyC' || e.key.toLowerCase() === 'c')) {
+    consume(e)
+    scene.copySelected()
+    return
   }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && twin.selectedWidgetId) {
-    twin.removeWidget(twin.selectedWidgetId)
+  if (ctrl && (code === 'KeyV' || e.key.toLowerCase() === 'v')) {
+    consume(e)
+    scene.pasteClipboard()
   }
+}
+
+function onTrapKeyDown(e: KeyboardEvent) {
+  consume(e)
+  onKey(e)
 }
 
 function flushSave() {
@@ -106,13 +203,16 @@ onMounted(async () => {
   } else {
     workspace.readOnly = false
   }
-  window.addEventListener('keydown', onKey)
+  window.addEventListener('keydown', onKey, true)
+  window.addEventListener('keyup', onKey, true)
   window.addEventListener('pagehide', onPageHide)
   window.addEventListener('beforeunload', onPageHide)
+  focusHotkeyTrap()
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('keydown', onKey, true)
+  window.removeEventListener('keyup', onKey, true)
   window.removeEventListener('pagehide', onPageHide)
   window.removeEventListener('beforeunload', onPageHide)
   window.clearTimeout(saveTimer)
@@ -131,10 +231,27 @@ onUnmounted(() => {
         <LibraryPanel />
       </aside>
 
-      <section class="viewport">
+      <section class="viewport" @pointerdown="focusHotkeyTrap">
+        <input
+          ref="hotkeyTrap"
+          class="hotkey-trap"
+          data-hotkey-trap="true"
+          type="password"
+          lang="en"
+          tabindex="0"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          inputmode="none"
+          aria-label="视口快捷键"
+          @compositionstart.prevent
+          @keydown.capture="onTrapKeyDown"
+          @keyup.capture="onKey"
+        />
         <ThreeViewer />
         <HudLayer />
         <TimelineBar />
+        <InputHint v-if="workspace.isEdit" />
         <div v-if="advanced.showPerf" class="perf">
           {{ advanced.stats.fps }} FPS · {{ advanced.stats.calls }} calls · LOD
           {{ advanced.stats.lod0 }}/{{ advanced.stats.lod1 }}/{{ advanced.stats.lod2 }}
@@ -145,7 +262,7 @@ onUnmounted(() => {
           {{
             workspace.isPreview
               ? '预览 / 运行 · 数据已接入'
-              : '左键选择 · 空白拖动旋转 · 中键/右键平移 · 滚轮缩放'
+              : '点击视口后 W/E/R 或 1/2/3 变换 · 左键选择 · 拖动旋转 · 滚轮缩放'
           }}
         </div>
         <div v-if="twin.alarms[0] && workspace.isPreview" class="alarm" :class="twin.alarms[0].level">
@@ -209,6 +326,18 @@ onUnmounted(() => {
   position: relative;
   overflow: hidden;
   background: var(--bg-1);
+}
+.hotkey-trap {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+  ime-mode: disabled;
 }
 .badge {
   position: absolute;

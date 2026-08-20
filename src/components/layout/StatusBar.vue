@@ -30,7 +30,7 @@ const statusText = computed(() => {
 <template>
   <footer class="statusbar">
     <span>{{ statusText }}</span>
-    <span class="right">{{ workspace.isPreview ? '点击设备触发事件' : 'W/E/R 变换 · 文件可加载园区大场景' }}</span>
+    <span class="right">{{ workspace.isPreview ? '点击设备触发事件' : '先点视口，再用 W/E/R 变换' }}</span>
   </footer>
 </template>
 
