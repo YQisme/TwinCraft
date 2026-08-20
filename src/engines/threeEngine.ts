@@ -56,6 +56,10 @@ const VignetteShader = {
 export type ThreeEngineCallbacks = {
   onSelect?: (id: string | null) => void
   onTransform?: (id: string, transform: { position: Vec3; rotation: Vec3; scale: Vec3 }) => void
+  /** Shift+拖动 gizmo：原地复制并选中副本，返回新 id；调用方需同步 mesh */
+  onShiftDuplicate?: (id: string) => string | null
+  /** Shift 复制拖动结束（用于合并撤销） */
+  onShiftDuplicateEnd?: () => void
   onClick?: (id: string | null) => void
   onDblClick?: (id: string | null) => void
   onHover?: (id: string | null) => void
@@ -104,6 +108,25 @@ export class ThreeEngine {
   private lodCounts = { lod0: 0, lod1: 0, lod2: 0 }
   private ptr: { x: number; y: number; id: string | null; moved: boolean } | null = null
   private static readonly DRAG_THRESHOLD = 4
+  private static readonly GRID_SNAP = 1
+  /** 靠近其它物体时的吸附距离（按包围盒边/面/中心对齐） */
+  private static readonly OBJECT_SNAP_DIST = 1.35
+  /** 网格吸附距离（略紧，避免压过物体吸附） */
+  private static readonly GRID_SNAP_DIST = 0.4
+  private modShift = false
+  private modCtrl = false
+  private shiftDupActive = false
+  private snapTargets: Array<{
+    id: string
+    box: THREE.Box3
+    pivot: THREE.Vector3
+    points: THREE.Vector3[]
+  }> = []
+  private snapMarker: THREE.Mesh
+  private snapActive = false
+  private readonly _snapBox = new THREE.Box3()
+  private readonly _snapVec = new THREE.Vector3()
+  private readonly _snapDelta = new THREE.Vector3()
 
   constructor(container: HTMLElement, callbacks: ThreeEngineCallbacks = {}) {
     this.callbacks = callbacks
@@ -167,11 +190,23 @@ export class ThreeEngine {
     this.transform = new TransformControls(this.orbitCamera, this.renderer.domElement)
     this.transform.addEventListener('dragging-changed', (e) => {
       this.orbit.enabled = !e.value
+      if (e.value) {
+        if (this.modShift) this.beginShiftDuplicate()
+        this.updateSnapMode()
+        if (this.snapActive) {
+          this.rebuildSnapTargets(this.transform.object?.userData?.nodeId as string | undefined)
+        }
+      } else {
+        this.onTransformDragEnd()
+      }
     })
     this.transform.addEventListener('objectChange', () => {
       if (this.syncing) return
       const obj = this.transform.object
       if (!obj?.userData?.nodeId) return
+      if (this.snapActive && this.transform.getMode() === 'translate') {
+        this.applyObjectSnap(obj)
+      }
       this.callbacks.onTransform?.(obj.userData.nodeId as string, {
         position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
         rotation: {
@@ -183,6 +218,20 @@ export class ThreeEngine {
       })
     })
     this.scene.add(this.transform.getHelper())
+
+    this.snapMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 16, 12),
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        depthTest: false,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    )
+    this.snapMarker.visible = false
+    this.snapMarker.renderOrder = 999
+    this.scene.add(this.snapMarker)
+
     this.advancedLayer = new AdvancedLayer(this.scene)
 
     this.composer = new EffectComposer(this.renderer)
@@ -248,6 +297,9 @@ export class ThreeEngine {
 
   private onPointerDown = (ev: PointerEvent) => {
     if (ev.button !== 0) return
+    this.modShift = ev.shiftKey
+    this.modCtrl = ev.ctrlKey || ev.metaKey
+
     if (this.transform.dragging) return
 
     const onGizmo = Boolean(this.transform.axis)
@@ -260,6 +312,10 @@ export class ThreeEngine {
       return
     }
 
+    // Shift 复制改在 dragging-changed 里触发，避免仅点击就生成副本
+    // Ctrl + 移动：网格吸附 + 几何吸附
+    this.updateSnapMode()
+
     // 点到物体或 Gizmo：禁用轨道，避免拖动时带动视角
     if (onGizmo || id) {
       this.orbit.enabled = false
@@ -270,13 +326,23 @@ export class ThreeEngine {
     }
   }
 
-  private onPointerUp = () => {
-    if (!this.ptr) return
+  private onPointerUp = (ev?: PointerEvent) => {
+    if (ev) {
+      this.modShift = ev.shiftKey
+      this.modCtrl = ev.ctrlKey || ev.metaKey
+    }
+    if (!this.ptr) {
+      this.updateSnapMode()
+      return
+    }
     if (this.editEnabled && !this.ptr.moved && !this.ptr.id && !this.transform.dragging) {
       this.callbacks.onSelect?.(null)
     }
     this.ptr = null
-    if (!this.transform.dragging) this.orbit.enabled = true
+    if (!this.transform.dragging) {
+      this.orbit.enabled = true
+      this.clearSnapMode()
+    }
   }
 
   private onDblClick = (ev: MouseEvent) => {
@@ -286,6 +352,10 @@ export class ThreeEngine {
   }
 
   private onPointerMove = (ev: PointerEvent) => {
+    this.modShift = ev.shiftKey
+    this.modCtrl = ev.ctrlKey || ev.metaKey
+    if (this.transform.dragging) this.updateSnapMode()
+
     if (this.ptr && !this.ptr.moved) {
       const dx = ev.clientX - this.ptr.x
       const dy = ev.clientY - this.ptr.y
@@ -296,6 +366,232 @@ export class ThreeEngine {
     if (id === this.hoverId) return
     this.hoverId = id
     this.callbacks.onHover?.(id)
+  }
+
+  private beginShiftDuplicate() {
+    const obj = this.transform.object
+    const sourceId = obj?.userData?.nodeId as string | undefined
+    if (!sourceId || this.shiftDupActive) return
+    const newId = this.callbacks.onShiftDuplicate?.(sourceId)
+    if (!newId) return
+    this.shiftDupActive = true
+    const clone = this.meshMap.get(newId)
+    if (clone) this.transform.attach(clone)
+  }
+
+  private onTransformDragEnd() {
+    if (this.shiftDupActive) {
+      this.shiftDupActive = false
+      this.callbacks.onShiftDuplicateEnd?.()
+    }
+    this.clearSnapMode()
+  }
+
+  private updateSnapMode() {
+    const want =
+      this.editEnabled &&
+      this.modCtrl &&
+      this.transform.getMode() === 'translate' &&
+      (this.transform.dragging || Boolean(this.transform.axis))
+
+    if (want) {
+      this.transform.setTranslationSnap(null)
+      if (!this.snapActive) {
+        this.snapActive = true
+        this.rebuildSnapTargets(this.transform.object?.userData?.nodeId as string | undefined)
+      }
+    } else if (!this.transform.dragging) {
+      this.clearSnapMode()
+    } else if (!this.modCtrl) {
+      this.snapActive = false
+      this.snapMarker.visible = false
+    }
+  }
+
+  private clearSnapMode() {
+    this.transform.setTranslationSnap(null)
+    this.snapActive = false
+    this.snapTargets = []
+    this.snapMarker.visible = false
+  }
+
+  private getContentBox(obj: THREE.Object3D, out = new THREE.Box3()) {
+    out.makeEmpty()
+    obj.updateWorldMatrix(true, true)
+    obj.traverse((child) => {
+      const mesh = child as THREE.Mesh
+      if (!mesh.isMesh || mesh.userData.helper) return
+      const geom = mesh.geometry
+      if (!geom) return
+      if (!geom.boundingBox) geom.computeBoundingBox()
+      if (!geom.boundingBox) return
+      this._snapBox.copy(geom.boundingBox).applyMatrix4(mesh.matrixWorld)
+      out.union(this._snapBox)
+    })
+    if (out.isEmpty()) out.setFromObject(obj)
+    return out
+  }
+
+  private boxFeatureValues(box: THREE.Box3, axis: 0 | 1 | 2) {
+    const min = box.min.getComponent(axis)
+    const max = box.max.getComponent(axis)
+    return [min, (min + max) * 0.5, max]
+  }
+
+  private boxKeyPoints(box: THREE.Box3): THREE.Vector3[] {
+    const { min, max } = box
+    const cx = (min.x + max.x) * 0.5
+    const cy = (min.y + max.y) * 0.5
+    const cz = (min.z + max.z) * 0.5
+    return [
+      // 8 corners
+      new THREE.Vector3(min.x, min.y, min.z),
+      new THREE.Vector3(min.x, min.y, max.z),
+      new THREE.Vector3(min.x, max.y, min.z),
+      new THREE.Vector3(min.x, max.y, max.z),
+      new THREE.Vector3(max.x, min.y, min.z),
+      new THREE.Vector3(max.x, min.y, max.z),
+      new THREE.Vector3(max.x, max.y, min.z),
+      new THREE.Vector3(max.x, max.y, max.z),
+      // 6 face centers
+      new THREE.Vector3(cx, cy, min.z),
+      new THREE.Vector3(cx, cy, max.z),
+      new THREE.Vector3(cx, min.y, cz),
+      new THREE.Vector3(cx, max.y, cz),
+      new THREE.Vector3(min.x, cy, cz),
+      new THREE.Vector3(max.x, cy, cz),
+      // center
+      new THREE.Vector3(cx, cy, cz),
+      // 12 edge midpoints
+      new THREE.Vector3(cx, min.y, min.z),
+      new THREE.Vector3(cx, min.y, max.z),
+      new THREE.Vector3(cx, max.y, min.z),
+      new THREE.Vector3(cx, max.y, max.z),
+      new THREE.Vector3(min.x, cy, min.z),
+      new THREE.Vector3(min.x, cy, max.z),
+      new THREE.Vector3(max.x, cy, min.z),
+      new THREE.Vector3(max.x, cy, max.z),
+      new THREE.Vector3(min.x, min.y, cz),
+      new THREE.Vector3(min.x, max.y, cz),
+      new THREE.Vector3(max.x, min.y, cz),
+      new THREE.Vector3(max.x, max.y, cz),
+    ]
+  }
+
+  private rebuildSnapTargets(excludeId?: string) {
+    const targets: typeof this.snapTargets = []
+    for (const [id, obj] of this.meshMap) {
+      if (id === excludeId) continue
+      if (!obj.visible) continue
+      const box = this.getContentBox(obj, new THREE.Box3())
+      if (box.isEmpty()) continue
+      const pivot = obj.getWorldPosition(new THREE.Vector3())
+      const points = this.boxKeyPoints(box)
+      points.push(pivot.clone())
+      targets.push({ id, box, pivot, points })
+    }
+    this.snapTargets = targets
+  }
+
+  private axisAllowed(component: 0 | 1 | 2) {
+    const axis = this.transform.axis
+    if (!axis || axis === 'XYZ' || axis === 'XYZE' || axis === 'E') return true
+    const name = component === 0 ? 'X' : component === 1 ? 'Y' : 'Z'
+    return axis.includes(name)
+  }
+
+  private applyObjectSnap(obj: THREE.Object3D) {
+    if (!obj.parent) return
+
+    const movingBox = this.getContentBox(obj, new THREE.Box3())
+    if (movingBox.isEmpty()) {
+      this.snapMarker.visible = false
+      return
+    }
+
+    const movingPivot = obj.getWorldPosition(new THREE.Vector3())
+    const movingPoints = this.boxKeyPoints(movingBox)
+    movingPoints.push(movingPivot.clone())
+
+    let bestScore = Infinity
+    let bestDelta: THREE.Vector3 | null = null
+    let bestMarker: THREE.Vector3 | null = null
+    let bestIsObject = false
+
+    const consider = (
+      delta: THREE.Vector3,
+      dist: number,
+      marker: THREE.Vector3,
+      isObject: boolean,
+      threshold: number,
+    ) => {
+      if (dist > threshold || dist < 1e-8) return
+      if (!this.axisAllowed(0) && Math.abs(delta.x) > 1e-8) return
+      if (!this.axisAllowed(1) && Math.abs(delta.y) > 1e-8) return
+      if (!this.axisAllowed(2) && Math.abs(delta.z) > 1e-8) return
+      // 网格加惩罚，靠近其它物体时优先吸物体
+      const score = isObject ? dist : dist + 0.65
+      if (score >= bestScore) return
+      bestScore = score
+      bestDelta = delta.clone()
+      bestMarker = marker.clone()
+      bestIsObject = isObject
+    }
+
+    // 1) 与其它物体：包围盒边 / 面 / 中心轴向对齐
+    for (const target of this.snapTargets) {
+      for (const ax of [0, 1, 2] as const) {
+        if (!this.axisAllowed(ax)) continue
+        const froms = this.boxFeatureValues(movingBox, ax)
+        const tos = this.boxFeatureValues(target.box, ax)
+        for (const from of froms) {
+          for (const to of tos) {
+            const d = to - from
+            this._snapDelta.set(0, 0, 0)
+            this._snapDelta.setComponent(ax, d)
+            const marker = target.box.getCenter(this._snapVec).clone()
+            marker.setComponent(ax, to)
+            consider(this._snapDelta, Math.abs(d), marker, true, ThreeEngine.OBJECT_SNAP_DIST)
+          }
+        }
+      }
+
+      // 角点 / 面心 / 枢轴互吸
+      for (const mp of movingPoints) {
+        for (const tp of target.points) {
+          this._snapDelta.copy(tp).sub(mp)
+          if (!this.axisAllowed(0)) this._snapDelta.x = 0
+          if (!this.axisAllowed(1)) this._snapDelta.y = 0
+          if (!this.axisAllowed(2)) this._snapDelta.z = 0
+          const dist = this._snapDelta.length()
+          consider(this._snapDelta, dist, tp, true, ThreeEngine.OBJECT_SNAP_DIST)
+        }
+      }
+    }
+
+    // 2) 网格：仅吸附枢轴
+    const step = ThreeEngine.GRID_SNAP
+    const grid = new THREE.Vector3(
+      this.axisAllowed(0) ? Math.round(movingPivot.x / step) * step : movingPivot.x,
+      this.axisAllowed(1) ? Math.round(movingPivot.y / step) * step : movingPivot.y,
+      this.axisAllowed(2) ? Math.round(movingPivot.z / step) * step : movingPivot.z,
+    )
+    this._snapDelta.copy(grid).sub(movingPivot)
+    if (!this.axisAllowed(0)) this._snapDelta.x = 0
+    if (!this.axisAllowed(1)) this._snapDelta.y = 0
+    if (!this.axisAllowed(2)) this._snapDelta.z = 0
+    consider(this._snapDelta, this._snapDelta.length(), grid, false, ThreeEngine.GRID_SNAP_DIST)
+
+    if (!bestDelta || !bestMarker) {
+      this.snapMarker.visible = false
+      return
+    }
+
+    const world = movingPivot.clone().add(bestDelta)
+    obj.position.copy(obj.parent.worldToLocal(world))
+    this.snapMarker.position.copy(bestMarker)
+    this.snapMarker.visible = true
+    this.snapMarker.scale.setScalar(bestIsObject ? 1.35 : 1)
   }
 
   private loop = () => {
@@ -775,6 +1071,8 @@ export class ThreeEngine {
     this.advancedLayer.dispose()
     this.transform.dispose()
     this.orbit.dispose()
+    this.disposeObject(this.snapMarker)
+    this.snapMarker.removeFromParent()
     this.composer.dispose()
     this.envRT?.dispose()
     this.pmrem.dispose()

@@ -71,6 +71,29 @@ function selectScene() {
   menu.value = null
 }
 
+function onNodeClick(id: string, e: MouseEvent) {
+  e.preventDefault()
+  twin.selectWidget(null)
+  menu.value = null
+  const ordered = tree.value.map((n) => n.id)
+  const multi = e.ctrlKey || e.metaKey
+  if (e.shiftKey) {
+    scene.selectRange(id, ordered, multi)
+  } else if (multi) {
+    scene.toggleSelect(id)
+  } else {
+    scene.select(id)
+  }
+}
+
+function removeSelection() {
+  if (scene.selectedIds.length) {
+    scene.removeSelected()
+    return
+  }
+  if (twin.selectedWidgetId) twin.removeWidget(twin.selectedWidgetId)
+}
+
 function commitRename(id: string, e: Event) {
   scene.renameNode(id, (e.target as HTMLInputElement).value)
   editingId.value = null
@@ -78,7 +101,7 @@ function commitRename(id: string, e: Event) {
 
 function openMenu(id: string, e: MouseEvent) {
   e.preventDefault()
-  scene.select(id)
+  if (!scene.isSelected(id)) scene.select(id)
   menu.value = { x: e.clientX, y: e.clientY, id }
 }
 
@@ -99,13 +122,13 @@ function remove(id: string) {
       <span>场景树</span>
       <div class="tools">
         <button class="btn btn-ghost btn-sm" @click="scene.addGroup()">新建组</button>
-        <button class="btn btn-danger btn-sm" :disabled="!scene.selectedId && !twin.selectedWidgetId" @click="scene.selectedId ? scene.removeNode(scene.selectedId) : twin.selectedWidgetId && twin.removeWidget(twin.selectedWidgetId)">
+        <button class="btn btn-danger btn-sm" :disabled="!scene.selectedIds.length && !twin.selectedWidgetId" @click="removeSelection">
           删除
         </button>
       </div>
     </div>
     <div class="body" @dragover.prevent @drop="onDropRoot">
-      <div class="row scene" :class="{ selected: !scene.selectedId && !twin.selectedWidgetId }" @click="selectScene">
+      <div class="row scene" :class="{ selected: !scene.selectedIds.length && !twin.selectedWidgetId }" @click="selectScene">
         <span class="icon">🌐</span>
         <span class="name">{{ scene.settings.name || '场景' }}</span>
       </div>
@@ -114,13 +137,14 @@ function remove(id: string) {
         :key="n.id"
         class="row"
         :class="{
-          selected: scene.selectedId === n.id,
+          selected: scene.isSelected(n.id),
+          primary: scene.selectedId === n.id && scene.selectedIds.length > 1,
           over: overId === n.id,
           dragging: dragId === n.id,
         }"
         :style="{ paddingLeft: `${10 + n.depth * 14}px` }"
         draggable="true"
-        @click="scene.select(n.id); twin.selectWidget(null)"
+        @click="onNodeClick(n.id, $event)"
         @dblclick="editingId = n.id"
         @contextmenu="openMenu(n.id, $event)"
         @dragstart="onDragStart(n.id, $event)"
@@ -205,6 +229,7 @@ function remove(id: string) {
   font-size: 12px;
   cursor: grab;
   border: 1px solid transparent;
+  user-select: none;
 }
 .row.scene {
   cursor: pointer;
@@ -216,6 +241,10 @@ function remove(id: string) {
 .row.selected {
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.3);
+}
+.row.selected.primary {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.5);
 }
 .row.over {
   outline: 1px dashed var(--primary);

@@ -8,6 +8,7 @@
     "dev": "concurrently -n web,api -c cyan,green \"vite\" \"node server/index.mjs\"",
     "dev:web": "vite",
     "dev:api": "node server/index.mjs",
+    "open:chrome": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/open-dev-chrome.ps1",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "server": "node server/index.mjs"

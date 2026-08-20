@@ -8,6 +8,7 @@ import { useTwinStore } from '@/stores/twin'
 import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useAssetStore } from '@/stores/assets'
+import { useHistoryStore } from '@/stores/history'
 import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
 import type { LightKind, PrimitiveKind } from '@/types'
@@ -17,6 +18,7 @@ const scene = useSceneStore()
 const twin = useTwinStore()
 const advanced = useAdvancedStore()
 const workspace = useWorkspaceStore()
+const history = useHistoryStore()
 const { nodes, selectedId, transformMode, gridVisible, axesVisible, settings } = storeToRefs(scene)
 const { isEdit } = storeToRefs(workspace)
 
@@ -36,6 +38,20 @@ onMounted(() => {
     onTransform: (id, t) => {
       if (!workspace.isEdit) return
       scene.updateTransform(id, t)
+    },
+    onShiftDuplicate: (id) => {
+      if (!workspace.isEdit || workspace.readOnly) return null
+      history.beginBatch()
+      const node = scene.duplicateNode(id, { inPlace: true, keepBatch: true })
+      if (!node || !engine) {
+        history.endBatch()
+        return null
+      }
+      engine.syncNodes(scene.nodes, node.id)
+      return node.id
+    },
+    onShiftDuplicateEnd: () => {
+      history.endBatch()
     },
     onClick: (id) => handlePointer('click', id),
     onDblClick: (id) => handlePointer('dblclick', id),

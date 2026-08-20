@@ -17,6 +17,11 @@ import type {
   Vec3,
   LegacyNodeType,
 } from '@/types'
+import { useHistoryStore } from './history'
+
+function hist() {
+  return useHistoryStore()
+}
 
 function vec3(x = 0, y = 0, z = 0): Vec3 {
   return { x, y, z }
@@ -114,6 +119,8 @@ export const useSceneStore = defineStore('scene', () => {
   const nodes = ref<Record<string, SceneNode>>({})
   const rootIds = ref<string[]>([])
   const selectedId = ref<string | null>(null)
+  const selectedIds = ref<string[]>([])
+  const selectionAnchorId = ref<string | null>(null)
   const hoveredId = ref<string | null>(null)
   const isDragging = ref(false)
   const gridVisible = ref(true)
@@ -125,6 +132,18 @@ export const useSceneStore = defineStore('scene', () => {
   const selectedNode = computed(() =>
     selectedId.value ? nodes.value[selectedId.value] ?? null : null,
   )
+
+  function syncPrimaryFromIds() {
+    if (selectedId.value && selectedIds.value.includes(selectedId.value)) return
+    selectedId.value = selectedIds.value[selectedIds.value.length - 1] ?? null
+  }
+
+  function setSelection(ids: string[], primary: string | null, anchor?: string | null) {
+    const unique = [...new Set(ids.filter((id) => nodes.value[id]))]
+    selectedIds.value = unique
+    selectedId.value = primary && unique.includes(primary) ? primary : unique[unique.length - 1] ?? null
+    if (anchor !== undefined) selectionAnchorId.value = anchor
+  }
 
   const nodeList = computed(() => Object.values(nodes.value))
 
@@ -156,7 +175,55 @@ export const useSceneStore = defineStore('scene', () => {
   }
 
   function select(id: string | null) {
+    if (!id) {
+      selectedId.value = null
+      selectedIds.value = []
+      selectionAnchorId.value = null
+      return
+    }
+    if (!nodes.value[id]) return
     selectedId.value = id
+    selectedIds.value = [id]
+    selectionAnchorId.value = id
+  }
+
+  function toggleSelect(id: string) {
+    if (!nodes.value[id]) return
+    const set = new Set(selectedIds.value)
+    if (set.has(id)) {
+      set.delete(id)
+      selectedIds.value = [...set]
+      syncPrimaryFromIds()
+    } else {
+      selectedIds.value = [...selectedIds.value, id]
+      selectedId.value = id
+    }
+    if (!selectionAnchorId.value) selectionAnchorId.value = id
+  }
+
+  /** 按可见列表顺序，从锚点到目标做连续多选 */
+  function selectRange(toId: string, orderedIds: string[], additive = false) {
+    if (!nodes.value[toId]) return
+    const fromId = selectionAnchorId.value ?? selectedId.value ?? toId
+    const a = orderedIds.indexOf(fromId)
+    const b = orderedIds.indexOf(toId)
+    if (a < 0 || b < 0) {
+      select(toId)
+      return
+    }
+    const [lo, hi] = a < b ? [a, b] : [b, a]
+    const range = orderedIds.slice(lo, hi + 1).filter((id) => nodes.value[id])
+    if (additive) {
+      const set = new Set([...selectedIds.value, ...range])
+      selectedIds.value = orderedIds.filter((id) => set.has(id))
+    } else {
+      selectedIds.value = range
+    }
+    selectedId.value = toId
+  }
+
+  function isSelected(id: string) {
+    return selectedIds.value.includes(id)
   }
 
   function setTransformMode(mode: TransformMode) {
@@ -190,6 +257,7 @@ export const useSceneStore = defineStore('scene', () => {
   }
 
   function addNode(partial: Partial<SceneNode> & Pick<SceneNode, 'name' | 'type'>) {
+    hist().capture()
     const node = createNode(partial)
     nodes.value[node.id] = node
     if (node.parentId && nodes.value[node.parentId]) {
@@ -197,7 +265,7 @@ export const useSceneStore = defineStore('scene', () => {
     } else {
       rootIds.value.push(node.id)
     }
-    selectedId.value = node.id
+    setSelection([node.id], node.id, node.id)
     markDirty()
     return node
   }
@@ -205,11 +273,14 @@ export const useSceneStore = defineStore('scene', () => {
   function removeNode(id: string) {
     const node = nodes.value[id]
     if (!node) return
+    hist().capture()
 
+    const removed = new Set<string>()
     const removeRecursive = (nid: string) => {
       const n = nodes.value[nid]
       if (!n) return
       n.children.forEach(removeRecursive)
+      removed.add(nid)
       delete nodes.value[nid]
     }
 
@@ -223,9 +294,36 @@ export const useSceneStore = defineStore('scene', () => {
       rootIds.value = rootIds.value.filter((r) => r !== id)
     }
 
-    if (selectedId.value === id) selectedId.value = null
-    if (settings.value.activeCameraId === id) settings.value.activeCameraId = cameras.value[0]?.id ?? null
+    selectedIds.value = selectedIds.value.filter((sid) => !removed.has(sid))
+    syncPrimaryFromIds()
+    if (selectionAnchorId.value && removed.has(selectionAnchorId.value)) {
+      selectionAnchorId.value = selectedId.value
+    }
+    if (settings.value.activeCameraId && removed.has(settings.value.activeCameraId)) {
+      settings.value.activeCameraId = cameras.value[0]?.id ?? null
+    }
     markDirty()
+  }
+
+  /** 删除当前多选；若父子同时选中，只删祖先，避免重复 */
+  function removeSelected() {
+    const ids = [...selectedIds.value]
+    if (!ids.length) return
+    const idSet = new Set(ids)
+    const roots = ids.filter((id) => {
+      let p = nodes.value[id]?.parentId ?? null
+      while (p) {
+        if (idSet.has(p)) return false
+        p = nodes.value[p]?.parentId ?? null
+      }
+      return true
+    })
+    hist().beginBatch()
+    try {
+      roots.forEach((id) => removeNode(id))
+    } finally {
+      hist().endBatch()
+    }
   }
 
   function updateTransform(
@@ -234,6 +332,7 @@ export const useSceneStore = defineStore('scene', () => {
   ) {
     const node = nodes.value[id]
     if (!node || node.locked) return
+    hist().capture(`transform:${id}`)
     if (patch.position) node.position = { ...patch.position }
     if (patch.rotation) node.rotation = { ...patch.rotation }
     if (patch.scale) node.scale = { ...patch.scale }
@@ -243,6 +342,7 @@ export const useSceneStore = defineStore('scene', () => {
   function renameNode(id: string, name: string) {
     const node = nodes.value[id]
     if (node && name.trim()) {
+      hist().capture()
       node.name = name.trim()
       markDirty()
     }
@@ -251,6 +351,7 @@ export const useSceneStore = defineStore('scene', () => {
   function toggleVisible(id: string) {
     const node = nodes.value[id]
     if (node) {
+      hist().capture()
       node.visible = !node.visible
       markDirty()
     }
@@ -259,6 +360,7 @@ export const useSceneStore = defineStore('scene', () => {
   function setVisible(id: string, visible: boolean) {
     const node = nodes.value[id]
     if (node) {
+      hist().capture()
       node.visible = visible
       markDirty()
     }
@@ -267,6 +369,7 @@ export const useSceneStore = defineStore('scene', () => {
   function toggleLocked(id: string) {
     const node = nodes.value[id]
     if (node) {
+      hist().capture()
       node.locked = !node.locked
       markDirty()
     }
@@ -282,6 +385,7 @@ export const useSceneStore = defineStore('scene', () => {
       cursor = nodes.value[cursor]?.parentId ?? null
     }
 
+    hist().capture()
     if (node.parentId && nodes.value[node.parentId]) {
       nodes.value[node.parentId].children = nodes.value[node.parentId].children.filter(
         (c) => c !== id,
@@ -303,34 +407,41 @@ export const useSceneStore = defineStore('scene', () => {
     markDirty()
   }
 
-  function duplicateNode(id: string) {
+  function duplicateNode(id: string, opts?: { inPlace?: boolean; keepBatch?: boolean }) {
     const node = nodes.value[id]
     if (!node) return null
 
-    const cloneTree = (source: SceneNode, parentId: string | null): SceneNode => {
-      const cloned = addNode({
-        ...source,
-        id: uuid(),
-        name: nextName(source.name.replace(/\d+$/, '') || source.name),
-        parentId,
-        children: [],
-        position: {
-          x: source.position.x + (parentId === source.parentId ? 1.2 : 0),
-          y: source.position.y,
-          z: source.position.z,
-        },
-        material: source.material ? { ...source.material } : undefined,
-        light: source.light ? { ...source.light } : undefined,
-        camera: source.camera ? { ...source.camera } : undefined,
-      })
-      for (const childId of source.children) {
-        const child = nodes.value[childId]
-        if (child) cloneTree(child, cloned.id)
+    const manageBatch = !opts?.keepBatch
+    if (manageBatch) hist().beginBatch()
+    try {
+      const cloneTree = (source: SceneNode, parentId: string | null): SceneNode => {
+        const offset = !opts?.inPlace && parentId === source.parentId ? 1.2 : 0
+        const cloned = addNode({
+          ...source,
+          id: uuid(),
+          name: nextName(source.name.replace(/\d+$/, '') || source.name),
+          parentId,
+          children: [],
+          position: {
+            x: source.position.x + offset,
+            y: source.position.y,
+            z: source.position.z,
+          },
+          material: source.material ? { ...source.material } : undefined,
+          light: source.light ? { ...source.light } : undefined,
+          camera: source.camera ? { ...source.camera } : undefined,
+        })
+        for (const childId of source.children) {
+          const child = nodes.value[childId]
+          if (child) cloneTree(child, cloned.id)
+        }
+        return cloned
       }
-      return cloned
-    }
 
-    return cloneTree(node, node.parentId)
+      return cloneTree(node, node.parentId)
+    } finally {
+      if (manageBatch) hist().endBatch()
+    }
   }
 
   function copySelected() {
@@ -357,6 +468,7 @@ export const useSceneStore = defineStore('scene', () => {
   function updateMaterial(id: string, patch: Partial<MaterialProps>) {
     const node = nodes.value[id]
     if (!node) return
+    hist().capture(`material:${id}`)
     node.material = { ...defaultMaterial(), ...node.material, ...patch }
     markDirty()
   }
@@ -364,6 +476,7 @@ export const useSceneStore = defineStore('scene', () => {
   function updateLight(id: string, patch: Partial<LightProps>) {
     const node = nodes.value[id]
     if (!node?.light) return
+    hist().capture(`light:${id}`)
     node.light = { ...node.light, ...patch }
     markDirty()
   }
@@ -371,16 +484,19 @@ export const useSceneStore = defineStore('scene', () => {
   function updateCamera(id: string, patch: Partial<CameraProps>) {
     const node = nodes.value[id]
     if (!node?.camera) return
+    hist().capture(`camera:${id}`)
     node.camera = { ...node.camera, ...patch }
     markDirty()
   }
 
   function updateSettings(patch: Partial<SceneSettings>) {
+    hist().capture('settings')
     settings.value = { ...settings.value, ...patch }
     markDirty()
   }
 
   function setActiveCamera(id: string | null) {
+    hist().capture()
     settings.value.activeCameraId = id
     markDirty()
   }
@@ -488,9 +604,11 @@ export const useSceneStore = defineStore('scene', () => {
     }
     nodes.value = next
     rootIds.value = [...snapshot.rootIds]
-    selectedId.value = snapshot.selectedId
+    const sid = snapshot.selectedId && next[snapshot.selectedId] ? snapshot.selectedId : null
+    setSelection(sid ? [sid] : [], sid, sid)
     if (snapshot.settings) settings.value = { ...defaultSceneSettings(), ...snapshot.settings }
     dirty.value = false
+    if (!hist().restoring) hist().resetBaseline()
   }
 
   function toProject(assets: ProjectFile['assets']): ProjectFile {
@@ -517,41 +635,55 @@ export const useSceneStore = defineStore('scene', () => {
     nodes.value = {}
     rootIds.value = []
     selectedId.value = null
+    selectedIds.value = []
+    selectionAnchorId.value = null
     settings.value = defaultSceneSettings()
     markDirty()
   }
 
   function seedDefault() {
-    clearScene()
-    settings.value.name = '未命名场景'
-    const cam = addCamera(vec3(12, 10, 14))
-    cam.name = '默认相机'
-    const light = addLight('directional', vec3(8, 16, 6))
-    light.name = '平行光'
-    settings.value.activeCameraId = cam.id
-    selectedId.value = null
-    dirty.value = false
+    hist().suspend()
+    try {
+      clearScene()
+      settings.value.name = '未命名场景'
+      const cam = addCamera(vec3(12, 10, 14))
+      cam.name = '默认相机'
+      const light = addLight('directional', vec3(8, 16, 6))
+      light.name = '平行光'
+      settings.value.activeCameraId = cam.id
+      setSelection([], null, null)
+      dirty.value = false
+    } finally {
+      hist().resume()
+      hist().resetBaseline()
+    }
   }
 
   function seedDemo() {
-    clearScene()
-    settings.value.name = '智慧工厂演示'
-    const cam = addCamera(vec3(16, 12, 18))
-    cam.name = '默认相机'
-    const light = addLight('directional', vec3(10, 18, 8))
-    light.name = '主光源'
-    const factory = addGroup('Factory')
-    const pump = addLibraryModel('pump', vec3(-4, 0, 0))
-    reparent(pump.id, factory.id)
-    const fan = addLibraryModel('fan', vec3(0, 0, 0))
-    reparent(fan.id, factory.id)
-    const robot = addLibraryModel('robot', vec3(4, 0, 2))
-    reparent(robot.id, factory.id)
-    addPrimitive('plane', vec3(0, 0, 0))
-    settings.value.activeCameraId = cam.id
-    selectedId.value = null
-    dirty.value = false
-    return { pumpId: pump.id, fanId: fan.id }
+    hist().suspend()
+    try {
+      clearScene()
+      settings.value.name = '智慧工厂演示'
+      const cam = addCamera(vec3(16, 12, 18))
+      cam.name = '默认相机'
+      const light = addLight('directional', vec3(10, 18, 8))
+      light.name = '主光源'
+      const factory = addGroup('Factory')
+      const pump = addLibraryModel('pump', vec3(-4, 0, 0))
+      reparent(pump.id, factory.id)
+      const fan = addLibraryModel('fan', vec3(0, 0, 0))
+      reparent(fan.id, factory.id)
+      const robot = addLibraryModel('robot', vec3(4, 0, 2))
+      reparent(robot.id, factory.id)
+      addPrimitive('plane', vec3(0, 0, 0))
+      settings.value.activeCameraId = cam.id
+      setSelection([], null, null)
+      dirty.value = false
+      return { pumpId: pump.id, fanId: fan.id }
+    } finally {
+      hist().resume()
+      hist().resetBaseline()
+    }
   }
 
   return {
@@ -559,6 +691,8 @@ export const useSceneStore = defineStore('scene', () => {
     nodes,
     rootIds,
     selectedId,
+    selectedIds,
+    selectionAnchorId,
     hoveredId,
     isDragging,
     gridVisible,
@@ -573,9 +707,13 @@ export const useSceneStore = defineStore('scene', () => {
     totalTriangles,
     activeCamera,
     select,
+    toggleSelect,
+    selectRange,
+    isSelected,
     setTransformMode,
     addNode,
     removeNode,
+    removeSelected,
     updateTransform,
     renameNode,
     toggleVisible,

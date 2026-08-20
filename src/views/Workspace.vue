@@ -17,6 +17,7 @@ import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
 import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useHistoryStore } from '@/stores/history'
 import { persistCurrentProject, restoreLastProject } from '@/services/project'
 import { getViewer } from '@/engines/viewerBridge'
 import { startTwinRuntime, stopTwinRuntime } from '@/runtime/twinRuntime'
@@ -26,6 +27,7 @@ const scene = useSceneStore()
 const twin = useTwinStore()
 const advanced = useAdvancedStore()
 const workspace = useWorkspaceStore()
+const history = useHistoryStore()
 const hotkeyTrap = ref<HTMLInputElement | null>(null)
 
 function focusHotkeyTrap() {
@@ -145,6 +147,19 @@ function onKey(e: KeyboardEvent) {
     )
     return
   }
+  if (e.type === 'keydown' && ctrl && (code === 'KeyZ' || e.key.toLowerCase() === 'z')) {
+    consume(e)
+    if (!workspace.isEdit || workspace.readOnly) return
+    if (e.shiftKey) history.redo()
+    else history.undo()
+    return
+  }
+  if (e.type === 'keydown' && ctrl && (code === 'KeyY' || e.key.toLowerCase() === 'y')) {
+    consume(e)
+    if (!workspace.isEdit || workspace.readOnly) return
+    history.redo()
+    return
+  }
   if (!workspace.isEdit) return
   if (tryTransformShortcut(e)) return
   if (e.type !== 'keydown') return
@@ -156,8 +171,8 @@ function onKey(e: KeyboardEvent) {
     return
   }
   if (e.key === 'Delete' || e.key === 'Backspace') {
-    if (scene.selectedId || twin.selectedWidgetId) consume(e)
-    if (scene.selectedId) scene.removeNode(scene.selectedId)
+    if (scene.selectedIds.length || twin.selectedWidgetId) consume(e)
+    if (scene.selectedIds.length) scene.removeSelected()
     if (twin.selectedWidgetId) twin.removeWidget(twin.selectedWidgetId)
     return
   }
