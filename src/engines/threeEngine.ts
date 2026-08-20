@@ -9,7 +9,7 @@ import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import type { SceneNode, SceneSettings, TransformMode, Vec3 } from '@/types'
+import type { EditorViewMode, SceneNode, SceneSettings, TransformMode, Vec3 } from '@/types'
 import type { AdvancedProject, PerfSnapshot } from '@/types/advanced'
 import { getModelBuffer } from '@/services/modelCache'
 import { restoreAssetBinary } from '@/services/persistence'
@@ -68,6 +68,7 @@ export type ThreeEngineCallbacks = {
 export class ThreeEngine {
   readonly scene = new THREE.Scene()
   readonly orbitCamera: THREE.PerspectiveCamera
+  readonly orthoCamera: THREE.OrthographicCamera
   readonly renderer: THREE.WebGLRenderer
   readonly orbit: OrbitControls
   readonly transform: TransformControls
@@ -96,6 +97,14 @@ export class ThreeEngine {
   private bloomEnabled = false
   private postActive = false
   private activeCameraId: string | null = null
+  private viewMode: EditorViewMode = 'perspective'
+  private viewW = 800
+  private viewH = 600
+  private orthoFrustum = 24
+  private readonly perspState = {
+    position: new THREE.Vector3(12, 10, 14),
+    target: new THREE.Vector3(0, 1, 0),
+  }
   private loadingIds = new Set<string>()
   readonly advancedLayer: AdvancedLayer
   private lodCfg = { enabled: false, d0: 20, d1: 100 }
@@ -133,8 +142,17 @@ export class ThreeEngine {
     const w = container.clientWidth || 800
     const h = container.clientHeight || 600
 
+    this.viewW = w
+    this.viewH = h
     this.orbitCamera = new THREE.PerspectiveCamera(55, w / h, 0.1, 4000)
     this.orbitCamera.position.set(12, 10, 14)
+
+    const half = this.orthoFrustum / 2
+    const aspect = w / Math.max(1, h)
+    this.orthoCamera = new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.1, 4000)
+    this.orthoCamera.position.set(0, 24, 0)
+    this.orthoCamera.up.set(0, 0, 1)
+    this.orthoCamera.lookAt(0, 1, 0)
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -263,19 +281,23 @@ export class ThreeEngine {
     this.loop()
   }
 
-  private get renderCamera(): THREE.PerspectiveCamera {
+  private get editCamera(): THREE.PerspectiveCamera | THREE.OrthographicCamera {
+    return this.viewMode === 'perspective' ? this.orbitCamera : this.orthoCamera
+  }
+
+  private get renderCamera(): THREE.Camera {
     if (!this.editEnabled && this.activeCameraId) {
       const obj = this.meshMap.get(this.activeCameraId)
       const cam = obj?.children.find((c) => (c as THREE.PerspectiveCamera).isCamera) as
         | THREE.PerspectiveCamera
         | undefined
       if (cam) {
-        cam.aspect = this.orbitCamera.aspect
+        cam.aspect = this.viewW / Math.max(1, this.viewH)
         cam.updateProjectionMatrix()
         return cam
       }
     }
-    return this.orbitCamera
+    return this.editCamera
   }
 
   private pickId(ev: MouseEvent): string | null {
@@ -620,13 +642,82 @@ export class ThreeEngine {
   }
 
   resize(w: number, h: number) {
-    this.orbitCamera.aspect = w / h
+    this.viewW = w
+    this.viewH = h
+    this.orbitCamera.aspect = w / Math.max(1, h)
     this.orbitCamera.updateProjectionMatrix()
+    this.updateOrthoFrustum()
     this.renderer.setSize(w, h)
     this.composer.setSize(w, h)
     this.bloomPass.setSize(w, h)
     this.outlinePass.setSize(w, h)
     this.fxaaPass.material.uniforms['resolution'].value.set(1 / w, 1 / h)
+  }
+
+  private updateOrthoFrustum() {
+    const aspect = this.viewW / Math.max(1, this.viewH)
+    const half = this.orthoFrustum / 2
+    this.orthoCamera.left = -half * aspect
+    this.orthoCamera.right = half * aspect
+    this.orthoCamera.top = half
+    this.orthoCamera.bottom = -half
+    this.orthoCamera.updateProjectionMatrix()
+  }
+
+  getViewMode(): EditorViewMode {
+    return this.viewMode
+  }
+
+  setViewMode(mode: EditorViewMode) {
+    if (mode === this.viewMode) return
+
+    const target = this.orbit.target.clone()
+    const dist = Math.max(4, this.editCamera.position.distanceTo(target) || 20)
+
+    if (this.viewMode === 'perspective') {
+      this.perspState.position.copy(this.orbitCamera.position)
+      this.perspState.target.copy(this.orbit.target)
+    }
+
+    this.viewMode = mode
+
+    if (mode === 'perspective') {
+      this.orbitCamera.up.set(0, 1, 0)
+      this.orbitCamera.position.copy(this.perspState.position)
+      this.orbit.target.copy(this.perspState.target)
+      this.bindEditCamera(this.orbitCamera)
+      this.orbit.enableRotate = true
+    } else {
+      this.bindEditCamera(this.orthoCamera)
+      this.orbit.enableRotate = false
+      this.orbit.target.copy(target)
+      this.placeOrthoCamera(mode, target, dist)
+    }
+    this.applyOrbitButtons()
+    this.orbit.update()
+  }
+
+  private bindEditCamera(cam: THREE.PerspectiveCamera | THREE.OrthographicCamera) {
+    this.orbit.object = cam
+    this.transform.camera = cam
+    this.outlinePass.renderCamera = cam
+  }
+
+  private placeOrthoCamera(mode: Exclude<EditorViewMode, 'perspective'>, target: THREE.Vector3, dist: number) {
+    const cam = this.orthoCamera
+    if (mode === 'top') {
+      cam.up.set(0, 0, 1)
+      cam.position.set(target.x, target.y + dist, target.z)
+    } else if (mode === 'front') {
+      cam.up.set(0, 1, 0)
+      cam.position.set(target.x, target.y, target.z + dist)
+    } else {
+      // left：从 -X 看向场景（物体左侧）
+      cam.up.set(0, 1, 0)
+      cam.position.set(target.x - dist, target.y, target.z)
+    }
+    cam.lookAt(target)
+    cam.updateProjectionMatrix()
   }
 
   setHelpers(grid: boolean, axes: boolean) {
@@ -645,13 +736,26 @@ export class ThreeEngine {
     this.grid.visible = enabled && this.wantGrid
     this.axes.visible = enabled && this.wantAxes
     this.ground.visible = enabled
-    this.orbit.mouseButtons = {
-      LEFT: THREE.MOUSE.ROTATE,
-      MIDDLE: THREE.MOUSE.PAN,
-      RIGHT: THREE.MOUSE.PAN,
-    }
+    this.orbit.enableRotate = this.viewMode === 'perspective'
+    this.applyOrbitButtons()
     this.orbit.enabled = true
     this.setHelperMeshesVisible(enabled)
+  }
+
+  private applyOrbitButtons() {
+    if (this.viewMode === 'perspective') {
+      this.orbit.mouseButtons = {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.PAN,
+        RIGHT: THREE.MOUSE.PAN,
+      }
+    } else {
+      this.orbit.mouseButtons = {
+        LEFT: THREE.MOUSE.PAN,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.PAN,
+      }
+    }
   }
 
   private setHelperMeshesVisible(visible: boolean) {
@@ -854,7 +958,7 @@ export class ThreeEngine {
       -((clientY - rect.top) / rect.height) * 2 + 1,
     )
     const raycaster = new THREE.Raycaster()
-    raycaster.setFromCamera(mouse, this.orbitCamera)
+    raycaster.setFromCamera(mouse, this.editCamera)
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
     const hit = new THREE.Vector3()
     const ok = raycaster.ray.intersectPlane(plane, hit)
@@ -869,12 +973,20 @@ export class ThreeEngine {
     const center = box.getCenter(new THREE.Vector3())
     const size = box.getSize(new THREE.Vector3()).length() || 2
     this.orbit.target.copy(center)
-    const dir = this.orbitCamera.position.clone().sub(this.orbit.target).normalize()
-    this.orbitCamera.position.copy(center).add(dir.multiplyScalar(Math.max(4, size * 2.2)))
+    const dist = Math.max(4, size * 2.2)
+    if (this.viewMode === 'perspective') {
+      const dir = this.orbitCamera.position.clone().sub(center).normalize()
+      this.orbitCamera.position.copy(center).add(dir.multiplyScalar(dist))
+    } else {
+      this.placeOrthoCamera(this.viewMode, center, dist)
+      this.orthoCamera.zoom = Math.max(0.25, Math.min(6, 16 / Math.max(size, 1)))
+      this.orthoCamera.updateProjectionMatrix()
+    }
     this.orbit.update()
   }
 
   cinematicOrbit(t01: number, radius = 36) {
+    if (this.viewMode !== 'perspective') this.setViewMode('perspective')
     const t = ((t01 % 1) + 1) % 1
     const ang = t * Math.PI * 2
     const target = new THREE.Vector3(0, 1.4, -12)
@@ -888,6 +1000,7 @@ export class ThreeEngine {
   }
 
   alignEditorToCamera(id: string) {
+    if (this.viewMode !== 'perspective') this.setViewMode('perspective')
     const obj = this.meshMap.get(id)
     if (!obj) return
     obj.updateWorldMatrix(true, false)

@@ -4,6 +4,9 @@ export type ImportFormat = 'gltf' | 'glb' | 'obj' | 'fbx' | 'stl'
 
 export type TransformMode = 'translate' | 'rotate' | 'scale'
 
+/** 编辑视口标准视图：透视 / 正交顶视 / 左视 / 正视 */
+export type EditorViewMode = 'perspective' | 'top' | 'left' | 'front'
+
 export type SceneNodeType = 'group' | 'primitive' | 'model' | 'light' | 'camera'
 
 /** 兼容旧快照里的 mesh 类型 */

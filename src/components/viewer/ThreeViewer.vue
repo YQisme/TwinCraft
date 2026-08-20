@@ -11,6 +11,7 @@ import { useAssetStore } from '@/stores/assets'
 import { useHistoryStore } from '@/stores/history'
 import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
+import ViewModeSelector from '@/components/editor/ViewModeSelector.vue'
 import type { LightKind, PrimitiveKind } from '@/types'
 
 const container = ref<HTMLElement | null>(null)
@@ -182,6 +183,7 @@ function onDragOver(e: DragEvent) {
     @dragover="onDragOver"
   >
     <ViewportToolbar v-if="workspace.isEdit" />
+    <ViewModeSelector v-if="workspace.isEdit" />
   </div>
 </template>
 
