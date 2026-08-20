@@ -13,8 +13,13 @@ export function applyLightProps(root: THREE.Object3D, props: LightProps) {
     const light = child as THREE.Light
     if (light.isLight) {
       light.color.set(props.color)
-      light.intensity = toPhysicalIntensity(props.kind, props.intensity)
-      light.castShadow = props.castShadow
+      const base = toPhysicalIntensity(props.kind, props.intensity)
+      light.userData.baseIntensity = base
+      const mul = typeof light.userData.shadingMul === 'number' ? light.userData.shadingMul : 1
+      light.intensity = base * mul
+      light.userData.baseCastShadow = props.castShadow
+      light.castShadow = props.castShadow && light.userData.shadingMul !== 0
+      // shadingMul===0 时由引擎关阴影；rendered 时 mul=1 恢复 castShadow
       light.position.set(0, 0, 0)
       if (light instanceof THREE.DirectionalLight || light instanceof THREE.SpotLight) {
         light.target.position.set(0, -1, 0)

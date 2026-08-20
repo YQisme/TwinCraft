@@ -9,7 +9,7 @@ import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import type { EditorViewMode, SceneNode, SceneSettings, TransformMode, Vec3 } from '@/types'
+import type { EditorViewMode, SceneNode, SceneSettings, TransformMode, Vec3, ViewportShadingMode } from '@/types'
 import type { AdvancedProject, PerfSnapshot } from '@/types/advanced'
 import { getModelBuffer } from '@/services/modelCache'
 import { restoreAssetBinary } from '@/services/persistence'
@@ -98,6 +98,20 @@ export class ThreeEngine {
   private postActive = false
   private activeCameraId: string | null = null
   private viewMode: EditorViewMode = 'perspective'
+  private shadingMode: ViewportShadingMode = 'material'
+  private lastSettings: SceneSettings | null = null
+  private wantShadows = true
+  private sceneLightMul = 1
+  private readonly matStash = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>()
+  private readonly solidMat = new THREE.MeshLambertMaterial({
+    color: 0xb8c0cc,
+    emissive: 0x1a222e,
+    emissiveIntensity: 0.15,
+  })
+  private readonly wireMat = new THREE.MeshBasicMaterial({
+    color: 0x94a3b8,
+    wireframe: true,
+  })
   private viewW = 800
   private viewH = 600
   private orthoFrustum = 24
@@ -278,6 +292,7 @@ export class ThreeEngine {
     window.addEventListener('pointerup', this.onPointerUp)
     window.addEventListener('pointercancel', this.onPointerUp)
     this.renderer.domElement.addEventListener('dblclick', this.onDblClick)
+    this.applyShadingMode()
     this.loop()
   }
 
@@ -768,7 +783,127 @@ export class ThreeEngine {
     this.transform.setMode(mode)
   }
 
+  getShadingMode(): ViewportShadingMode {
+    return this.shadingMode
+  }
+
+  setShadingMode(mode: ViewportShadingMode) {
+    if (mode === this.shadingMode) return
+    this.shadingMode = mode
+    this.applyShadingMode()
+  }
+
+  private applyShadingMode() {
+    const s = this.lastSettings
+    // 先按场景设置恢复基线，再叠加着色模式
+    if (s) {
+      this.ambient.color.set(s.ambientColor)
+      this.ambient.intensity = s.ambientIntensity
+      this.hemi.intensity = 0.18 * s.skyboxIntensity
+      this.scene.environmentIntensity = 0.18 + s.skyboxIntensity * 0.22
+      this.renderer.toneMappingExposure = 0.85 + s.skyboxIntensity * 0.3
+    }
+
+    this.sceneLightMul = 1
+    let bloomOn = this.bloomEnabled
+    let shadowsOn = this.wantShadows
+
+    switch (this.shadingMode) {
+      case 'wireframe':
+        this.ambient.intensity = 0.45
+        this.hemi.intensity = 0
+        this.scene.environmentIntensity = 0
+        this.sceneLightMul = 0
+        this.renderer.toneMappingExposure = 1
+        bloomOn = false
+        shadowsOn = false
+        break
+      case 'solid':
+        this.ambient.color.set(0xffffff)
+        this.ambient.intensity = 0.62
+        this.hemi.intensity = 0.38
+        this.scene.environmentIntensity = 0
+        this.sceneLightMul = 0
+        this.renderer.toneMappingExposure = 1
+        bloomOn = false
+        shadowsOn = false
+        break
+      case 'material':
+        this.ambient.intensity = Math.min(s?.ambientIntensity ?? 0.28, 0.25)
+        this.hemi.intensity = 0.12
+        this.scene.environmentIntensity = 1.05
+        this.sceneLightMul = 0
+        this.renderer.toneMappingExposure = 1.05
+        bloomOn = false
+        shadowsOn = false
+        break
+      case 'rendered':
+        // 使用场景真实灯光 / 环境 / 后期
+        break
+    }
+
+    this.bloomPass.enabled = bloomOn
+    this.renderer.shadowMap.enabled = shadowsOn
+    this.postActive =
+      bloomOn || this.vignettePass.enabled || this.outlinePass.enabled || this.fxaaPass.enabled
+
+    this.applySceneLightMul()
+    this.applyMeshShading()
+  }
+
+  private applySceneLightMul() {
+    this.root.traverse((obj) => {
+      const light = obj as THREE.Light
+      if (!light.isLight || light.userData.role !== 'light') return
+      light.userData.shadingMul = this.sceneLightMul
+      const base =
+        typeof light.userData.baseIntensity === 'number'
+          ? light.userData.baseIntensity
+          : light.intensity
+      light.userData.baseIntensity = base
+      light.intensity = base * this.sceneLightMul
+      const wantShadow =
+        this.shadingMode === 'rendered' && Boolean(light.userData.baseCastShadow ?? light.castShadow)
+      light.castShadow = wantShadow
+    })
+  }
+
+  private applyMeshShading() {
+    const visit = (obj: THREE.Object3D) => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh || mesh.userData.helper) return
+      if (this.shadingMode === 'wireframe') {
+        this.stashMeshMaterial(mesh)
+        mesh.material = this.wireMat
+      } else if (this.shadingMode === 'solid') {
+        this.stashMeshMaterial(mesh)
+        mesh.material = this.solidMat
+      } else {
+        this.restoreMeshMaterial(mesh)
+      }
+    }
+
+    for (const obj of this.meshMap.values()) obj.traverse(visit)
+    visit(this.ground)
+  }
+
+  private stashMeshMaterial(mesh: THREE.Mesh) {
+    if (!this.matStash.has(mesh)) this.matStash.set(mesh, mesh.material)
+  }
+
+  private restoreMeshMaterial(mesh: THREE.Mesh) {
+    const orig = this.matStash.get(mesh)
+    if (!orig) return
+    mesh.material = orig
+    this.matStash.delete(mesh)
+  }
+
+  private resolveEditableMaterial(mesh: THREE.Mesh): THREE.Material | THREE.Material[] {
+    return this.matStash.get(mesh) ?? mesh.material
+  }
+
   applySettings(settings: SceneSettings) {
+    this.lastSettings = settings
     this.activeCameraId = settings.activeCameraId
     this.ambient.color.set(settings.ambientColor)
     this.ambient.intensity = settings.ambientIntensity
@@ -792,6 +927,7 @@ export class ThreeEngine {
     this.postActive = this.bloomEnabled || this.vignettePass.enabled || this.outlinePass.enabled || this.fxaaPass.enabled
 
     this.rebuildSky(settings)
+    this.applyShadingMode()
   }
 
   applyAdvanced(adv: AdvancedProject) {
@@ -803,6 +939,7 @@ export class ThreeEngine {
     this.vignettePass.enabled = adv.post.vignette
     this.outlinePass.enabled = adv.post.outline
     this.fxaaPass.enabled = adv.post.fxaa
+    this.wantShadows = adv.post.shadows
     this.renderer.shadowMap.enabled = adv.post.shadows
     this.postActive =
       this.bloomEnabled || adv.post.vignette || adv.post.outline || adv.post.fxaa
@@ -810,6 +947,7 @@ export class ThreeEngine {
     this.advancedLayer.syncTiles(adv.tiles, cam)
     this.advancedLayer.syncParticles(adv.particles)
     this.advancedLayer.syncMedia(adv.media)
+    this.applyShadingMode()
   }
 
   getStats(): PerfSnapshot {
@@ -1073,6 +1211,8 @@ export class ThreeEngine {
     }
 
     this.setHelperMeshesVisible(this.editEnabled)
+    this.applyMeshShading()
+    this.applySceneLightMul()
     this.syncing = false
   }
 
@@ -1091,7 +1231,8 @@ export class ThreeEngine {
         if (!mesh.isMesh) return
         if (mesh.userData.helper) return
         if (node.type === 'model' && !mesh.userData.tint && !mesh.userData.lodProxy) return
-        const mat = mesh.material as THREE.MeshStandardMaterial
+        const raw = this.resolveEditableMaterial(mesh)
+        const mat = (Array.isArray(raw) ? raw[0] : raw) as THREE.MeshStandardMaterial
         if (mat?.isMeshStandardMaterial) applyStandardMaterial(mat, node.material)
       })
     }
@@ -1156,6 +1297,7 @@ export class ThreeEngine {
       current.userData.placeholder = false
       current.userData.hasLod = false
       attachLod(current)
+      this.applyMeshShading()
     } catch (err) {
       console.warn('模型解析失败', err)
     } finally {
@@ -1166,10 +1308,17 @@ export class ThreeEngine {
   private disposeObject(obj: THREE.Object3D) {
     obj.traverse((child) => {
       const mesh = child as THREE.Mesh
+      if (!mesh.isMesh) return
+      this.restoreMeshMaterial(mesh)
       if (mesh.geometry) mesh.geometry.dispose()
       const mat = mesh.material
-      if (Array.isArray(mat)) mat.forEach((m) => m.dispose())
-      else if (mat) mat.dispose()
+      if (Array.isArray(mat)) {
+        mat.forEach((m) => {
+          if (m !== this.solidMat && m !== this.wireMat) m.dispose()
+        })
+      } else if (mat && mat !== this.solidMat && mat !== this.wireMat) {
+        mat.dispose()
+      }
     })
   }
 
