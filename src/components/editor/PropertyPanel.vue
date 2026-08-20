@@ -232,14 +232,18 @@ const bindHint = '{{Temperature}}'
       <template v-if="selectedNode.light">
         <div class="section">灯光</div>
         <div class="field">
-          <label>颜色</label>
+          <label>{{ selectedNode.light.kind === 'hemisphere' ? '天空色' : '颜色' }}</label>
           <input type="color" :value="selectedNode.light.color" @input="scene.updateLight(selectedNode.id, { color: ($event.target as HTMLInputElement).value })" />
+        </div>
+        <div v-if="selectedNode.light.kind === 'hemisphere'" class="field">
+          <label>地面色</label>
+          <input type="color" :value="selectedNode.light.groundColor ?? '#1e293b'" @input="scene.updateLight(selectedNode.id, { groundColor: ($event.target as HTMLInputElement).value })" />
         </div>
         <div class="field">
           <label>强度 {{ selectedNode.light.intensity.toFixed(1) }}</label>
           <input type="range" min="0" max="10" step="0.1" :value="selectedNode.light.intensity" @input="scene.updateLight(selectedNode.id, { intensity: num($event) })" />
         </div>
-        <div v-if="selectedNode.light.kind !== 'directional'" class="field">
+        <div v-if="selectedNode.light.kind !== 'directional' && selectedNode.light.kind !== 'hemisphere'" class="field">
           <label>范围 {{ selectedNode.light.distance }}</label>
           <input type="range" min="1" max="80" step="1" :value="selectedNode.light.distance" @input="scene.updateLight(selectedNode.id, { distance: num($event) })" />
         </div>
@@ -251,7 +255,7 @@ const bindHint = '{{Temperature}}'
           <label>半影 {{ selectedNode.light.penumbra.toFixed(2) }}</label>
           <input type="range" min="0" max="1" step="0.01" :value="selectedNode.light.penumbra" @input="scene.updateLight(selectedNode.id, { penumbra: num($event) })" />
         </div>
-        <label class="check">
+        <label v-if="selectedNode.light.kind !== 'hemisphere'" class="check">
           <input type="checkbox" :checked="selectedNode.light.castShadow" @change="scene.updateLight(selectedNode.id, { castShadow: !selectedNode.light!.castShadow })" />
           阴影
         </label>

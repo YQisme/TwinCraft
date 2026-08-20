@@ -4,7 +4,7 @@ import type { LightKind, LightProps, MaterialProps, PrimitiveKind, SceneNode } f
 /** 编辑器强度是观感档位。Three r155+ 点光/聚光按 candela 衰减，直接填 1~2 几乎无效果。 */
 export function toPhysicalIntensity(kind: LightKind, intensity: number): number {
   const v = Math.max(0, intensity)
-  if (kind === 'directional') return v
+  if (kind === 'directional' || kind === 'hemisphere') return v
   return v * 40
 }
 
@@ -17,10 +17,14 @@ export function applyLightProps(root: THREE.Object3D, props: LightProps) {
       light.userData.baseIntensity = base
       const mul = typeof light.userData.shadingMul === 'number' ? light.userData.shadingMul : 1
       light.intensity = base * mul
-      light.userData.baseCastShadow = props.castShadow
-      light.castShadow = props.castShadow && light.userData.shadingMul !== 0
+      const canShadow = props.kind !== 'hemisphere' && props.castShadow
+      light.userData.baseCastShadow = canShadow
+      light.castShadow = canShadow && light.userData.shadingMul !== 0
       // shadingMul===0 时由引擎关阴影；rendered 时 mul=1 恢复 castShadow
       light.position.set(0, 0, 0)
+      if (light instanceof THREE.HemisphereLight) {
+        light.groundColor.set(props.groundColor ?? '#1e293b')
+      }
       if (light instanceof THREE.DirectionalLight || light instanceof THREE.SpotLight) {
         light.target.position.set(0, -1, 0)
       }
@@ -36,6 +40,10 @@ export function applyLightProps(root: THREE.Object3D, props: LightProps) {
     if (child.userData.lightTint && (child as THREE.Mesh).isMesh) {
       const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial
       if (mat?.color) mat.color.set(props.color)
+    }
+    if (child.userData.hemiGroundTint && (child as THREE.Mesh).isMesh) {
+      const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial
+      if (mat?.color) mat.color.set(props.groundColor ?? '#1e293b')
     }
     if (child.userData.spotCone && (child as THREE.Mesh).isMesh) {
       const h = 1.6
@@ -229,6 +237,7 @@ export function createLightObject(node: SceneNode): THREE.Group {
   const group = new THREE.Group()
   const kind = node.light?.kind ?? 'point'
   const color = node.light?.color ?? '#ffffff'
+  const groundColor = node.light?.groundColor ?? '#1e293b'
   const intensity = toPhysicalIntensity(kind, node.light?.intensity ?? 1)
   let light: THREE.Light
 
@@ -266,6 +275,12 @@ export function createLightObject(node: SceneNode): THREE.Group {
     group.add(spot)
     group.add(spot.target)
     light = spot
+  } else if (kind === 'hemisphere') {
+    const hemi = new THREE.HemisphereLight(color, groundColor, intensity)
+    hemi.position.set(0, 0, 0)
+    hemi.castShadow = false
+    group.add(hemi)
+    light = hemi
   } else {
     const point = new THREE.PointLight(color, intensity, node.light?.distance ?? 32, 2)
     point.position.set(0, 0, 0)
@@ -277,10 +292,26 @@ export function createLightObject(node: SceneNode): THREE.Group {
 
   light.userData.role = 'light'
 
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), tintMat(color))
-  bulb.userData.helper = true
-  bulb.userData.lightTint = true
-  group.add(bulb)
+  if (kind === 'hemisphere') {
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      tintMat(color),
+    )
+    sky.userData.helper = true
+    sky.userData.lightTint = true
+    const ground = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 16, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      tintMat(groundColor),
+    )
+    ground.userData.helper = true
+    ground.userData.hemiGroundTint = true
+    group.add(sky, ground)
+  } else {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), tintMat(color))
+    bulb.userData.helper = true
+    bulb.userData.lightTint = true
+    group.add(bulb)
+  }
 
   if (kind === 'directional' || kind === 'spot') {
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.9, 8), tintMat(color))

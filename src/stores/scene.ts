@@ -39,14 +39,16 @@ export function defaultMaterial(color = '#4ade80'): MaterialProps {
 }
 
 export function defaultLight(kind: LightKind): LightProps {
+  const isHemi = kind === 'hemisphere'
   return {
     kind,
-    color: '#ffffff',
-    intensity: kind === 'directional' ? 1.8 : 2.4,
-    distance: kind === 'directional' ? 0 : 32,
+    color: isHemi ? '#9ecbff' : '#ffffff',
+    groundColor: '#1e293b',
+    intensity: kind === 'directional' ? 1.8 : isHemi ? 0.8 : 2.4,
+    distance: kind === 'directional' || isHemi ? 0 : 32,
     angle: 0.55,
     penumbra: 0.25,
-    castShadow: true,
+    castShadow: !isHemi,
   }
 }
 
@@ -89,6 +91,7 @@ const LIGHT_PREFIX: Record<LightKind, string> = {
   directional: '平行光',
   point: '点光源',
   spot: '聚光灯',
+  hemisphere: '半球光',
 }
 
 const LIBRARY_COLOR: Record<string, string> = {
@@ -108,7 +111,15 @@ function migrateNode(raw: Omit<SceneNode, 'type'> & { type: LegacyNodeType }): S
     type,
     primitive: raw.primitive ?? (type === 'primitive' ? 'cube' : undefined),
     material: raw.material ?? (type === 'primitive' || type === 'model' ? defaultMaterial() : undefined),
-    light: raw.light ?? (type === 'light' ? defaultLight('point') : undefined),
+    light: raw.light
+      ? {
+          ...defaultLight(raw.light.kind ?? 'point'),
+          ...raw.light,
+          groundColor: raw.light.groundColor ?? '#1e293b',
+        }
+      : type === 'light'
+        ? defaultLight('point')
+        : undefined,
     camera: raw.camera ?? (type === 'camera' ? defaultCamera() : undefined),
     children: raw.children ?? [],
   }
@@ -522,7 +533,13 @@ export const useSceneStore = defineStore('scene', () => {
   function addLight(kind: LightKind, position?: Vec3) {
     const pos =
       position ??
-      (kind === 'directional' ? vec3(8, 14, 6) : kind === 'spot' ? vec3(0, 8, 0) : vec3(0, 4.5, 0))
+      (kind === 'directional'
+        ? vec3(8, 14, 6)
+        : kind === 'spot'
+          ? vec3(0, 8, 0)
+          : kind === 'hemisphere'
+            ? vec3(0, 6, 0)
+            : vec3(0, 4.5, 0))
     return addNode({
       name: nextName(LIGHT_PREFIX[kind]),
       type: 'light',

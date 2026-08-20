@@ -25,10 +25,31 @@ export const PRIMITIVES: Array<{ kind: PrimitiveKind; name: string; desc: string
   { kind: 'cone', name: '圆锥', desc: 'Cone' },
 ]
 
-export const LIGHT_PRESETS: Array<{ kind: LightKind; name: string; desc: string }> = [
-  { kind: 'directional', name: '平行光', desc: '阳光式，方向一致' },
-  { kind: 'point', name: '点光源', desc: '向四周均匀发光' },
-  { kind: 'spot', name: '聚光灯', desc: '锥形照射指定区域' },
+export const LIGHT_PRESETS: Array<{ kind: LightKind; name: string; desc: string; tip: string }> = [
+  {
+    kind: 'directional',
+    name: '平行光',
+    desc: '无限远处平行光线，模拟太阳光',
+    tip: '模拟从无限远处的光源发出的光线，此光源投射出的阴影均为平行，常用于模拟太阳光。',
+  },
+  {
+    kind: 'point',
+    name: '点光源',
+    desc: '一点向四周均匀发光，类似灯泡',
+    tip: '从空间中的一个点均匀地向各个方向发射光线，工作原理类似现实世界中的灯泡。',
+  },
+  {
+    kind: 'spot',
+    name: '聚光灯',
+    desc: '圆锥形照射，类似手电筒',
+    tip: '从圆锥形中的单个点发出光照，工作原理类似于手电筒或舞台照明灯。',
+  },
+  {
+    kind: 'hemisphere',
+    name: '半球光',
+    desc: '天空/地面漫反射，柔和自然环境光',
+    tip: '物体受到的光照强度与朝向有关，朝向天空的光照最强，靠近地面为漫反射光，用于模拟较为柔和自然的环境光。',
+  },
 ]
 
 export const LEFT_TOOLS: Array<{

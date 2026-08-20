@@ -36,6 +36,19 @@ defineProps<{
     <path d="M16 12v10" stroke="#c4b5fd" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="2 2" />
   </svg>
 
+  <!-- 半球光：天空半圆 + 地面半圆 -->
+  <svg
+    v-else-if="kind === 'hemisphere'"
+    class="ico hemisphere"
+    viewBox="0 0 32 32"
+    aria-hidden="true"
+  >
+    <path d="M6 16a10 10 0 0 1 20 0Z" fill="#7dd3fc" />
+    <path d="M6 16a10 10 0 0 0 20 0Z" fill="#475569" />
+    <circle cx="16" cy="16" r="10" fill="none" stroke="#94a3b8" stroke-width="1.4" />
+    <path d="M6 16h20" stroke="#e2e8f0" stroke-width="1.2" stroke-linecap="round" />
+  </svg>
+
   <!-- 点光源：中心发光，四周散射 -->
   <svg
     v-else

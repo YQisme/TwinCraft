@@ -17,7 +17,7 @@ export type LegacyNodeType = SceneNodeType | 'mesh'
 
 export type PrimitiveKind = 'cube' | 'sphere' | 'cylinder' | 'plane' | 'cone'
 
-export type LightKind = 'directional' | 'point' | 'spot'
+export type LightKind = 'directional' | 'point' | 'spot' | 'hemisphere'
 
 export type AssetKind = 'model' | 'texture' | 'material' | 'hdr' | 'audio' | 'video' | 'ui'
 
@@ -67,7 +67,10 @@ export interface MaterialProps {
 
 export interface LightProps {
   kind: LightKind
+  /** 平行光/点光/聚光颜色；半球光为天空色 */
   color: string
+  /** 半球光地面色 */
+  groundColor: string
   intensity: number
   distance: number
   angle: number

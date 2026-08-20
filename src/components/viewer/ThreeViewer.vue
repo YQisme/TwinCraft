@@ -119,7 +119,7 @@ function onContextMenu(e: Event) {
 }
 
 function isLightKind(value: string): value is LightKind {
-  return value === 'directional' || value === 'point' || value === 'spot'
+  return value === 'directional' || value === 'point' || value === 'spot' || value === 'hemisphere'
 }
 
 function isPrimitiveKind(value: string): value is PrimitiveKind {
@@ -129,6 +129,7 @@ function isPrimitiveKind(value: string): value is PrimitiveKind {
 function lightDropHeight(kind: LightKind) {
   if (kind === 'directional') return 14
   if (kind === 'spot') return 8
+  if (kind === 'hemisphere') return 6
   return 4.5
 }
 
