@@ -37,7 +37,9 @@ const glyphs: Record<string, string> = {
 
 <style scoped>
 .toolbar {
-  width: var(--toolbar-w);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   background: #0a1220;
   border-right: 1px solid var(--border);
   display: flex;

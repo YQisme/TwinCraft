@@ -206,8 +206,8 @@ function remove(id: string) {
 
 <style scoped>
 .hierarchy {
-  flex: 0 0 auto;
-  max-height: 42%;
+  flex: 1 1 auto;
+  min-height: 140px;
   display: flex;
   flex-direction: column;
 }

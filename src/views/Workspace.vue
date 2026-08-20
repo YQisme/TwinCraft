@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import StatusBar from '@/components/layout/StatusBar.vue'
 import LeftToolbar from '@/components/layout/LeftToolbar.vue'
+import DockablePanel from '@/components/layout/DockablePanel.vue'
+import PanelBody from '@/components/layout/PanelBody.vue'
 import ThreeViewer from '@/components/viewer/ThreeViewer.vue'
-import SceneHierarchy from '@/components/editor/SceneHierarchy.vue'
-import PropertyPanel from '@/components/editor/PropertyPanel.vue'
-import LibraryPanel from '@/components/library/LibraryPanel.vue'
 import TwinDrawer from '@/components/twin/TwinDrawer.vue'
 import TimelineBar from '@/components/twin/TimelineBar.vue'
 import HudLayer from '@/components/overlay/HudLayer.vue'
@@ -18,6 +17,7 @@ import { useTwinStore } from '@/stores/twin'
 import { useAdvancedStore } from '@/stores/advanced'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useHistoryStore } from '@/stores/history'
+import { useLayoutStore } from '@/stores/layout'
 import { persistCurrentProject, restoreLastProject } from '@/services/project'
 import { getViewer } from '@/engines/viewerBridge'
 import { startTwinRuntime, stopTwinRuntime } from '@/runtime/twinRuntime'
@@ -28,7 +28,26 @@ const twin = useTwinStore()
 const advanced = useAdvancedStore()
 const workspace = useWorkspaceStore()
 const history = useHistoryStore()
+const layout = useLayoutStore()
 const hotkeyTrap = ref<HTMLInputElement | null>(null)
+
+const leftDocked = computed(() => (workspace.isEdit ? layout.dockedOn('left') : []))
+const rightDocked = computed(() => (workspace.isEdit ? layout.dockedOn('right') : []))
+const topDocked = computed(() => (workspace.isEdit ? layout.dockedOn('top') : []))
+const bottomDocked = computed(() => (workspace.isEdit ? layout.dockedOn('bottom') : []))
+const floatingPanels = computed(() => (workspace.isEdit ? layout.floatingIds() : []))
+const hiddenPanels = computed(() => (workspace.isEdit ? layout.hiddenIds() : []))
+
+const mainGridStyle = computed(() => {
+  if (workspace.isPreview) {
+    return {
+      gridTemplateColumns: '1fr',
+      gridTemplateRows: '1fr',
+      gridTemplateAreas: '"view"',
+    }
+  }
+  return layout.gridStyle
+})
 
 function focusHotkeyTrap() {
   if (!workspace.isEdit) return
@@ -239,14 +258,22 @@ onUnmounted(() => {
 <template>
   <div class="workspace" :class="{ preview: workspace.isPreview }">
     <AppHeader />
-    <div class="main">
-      <LeftToolbar v-if="workspace.isEdit" />
-      <aside v-if="workspace.isEdit" class="left">
-        <SceneHierarchy />
-        <LibraryPanel />
+    <div class="main" :style="mainGridStyle">
+      <LeftToolbar v-if="workspace.isEdit" class="area-toolbar" />
+
+      <aside v-if="topDocked.length" class="slot top-slot area-top">
+        <DockablePanel v-for="id in topDocked" :id="id" :key="id">
+          <PanelBody :id="id" />
+        </DockablePanel>
       </aside>
 
-      <section class="viewport" @pointerdown="focusHotkeyTrap">
+      <aside v-if="leftDocked.length" class="slot left-slot area-left">
+        <DockablePanel v-for="id in leftDocked" :id="id" :key="id">
+          <PanelBody :id="id" />
+        </DockablePanel>
+      </aside>
+
+      <section class="viewport area-view" @pointerdown="focusHotkeyTrap">
         <input
           ref="hotkeyTrap"
           class="hotkey-trap"
@@ -289,10 +316,45 @@ onUnmounted(() => {
         <div v-if="workspace.loading" class="loading">{{ workspace.loading }}</div>
       </section>
 
-      <aside v-if="workspace.isEdit" class="right">
-        <PropertyPanel />
+      <aside v-if="rightDocked.length" class="slot right-slot area-right">
+        <DockablePanel v-for="id in rightDocked" :id="id" :key="id">
+          <PanelBody :id="id" />
+        </DockablePanel>
+      </aside>
+
+      <aside v-if="bottomDocked.length" class="slot bottom-slot area-bottom">
+        <DockablePanel v-for="id in bottomDocked" :id="id" :key="id">
+          <PanelBody :id="id" />
+        </DockablePanel>
       </aside>
     </div>
+
+    <template v-if="workspace.isEdit">
+      <DockablePanel v-for="id in floatingPanels" :id="id" :key="`float-${id}`">
+        <PanelBody :id="id" />
+      </DockablePanel>
+    </template>
+
+    <div v-if="layout.dockHint" class="dock-zones" aria-hidden="true">
+      <div class="dock-zone left" :class="{ active: layout.dockHint === 'left' }"><span>左侧</span></div>
+      <div class="dock-zone right" :class="{ active: layout.dockHint === 'right' }"><span>右侧</span></div>
+      <div class="dock-zone top" :class="{ active: layout.dockHint === 'top' }"><span>顶部</span></div>
+      <div class="dock-zone bottom" :class="{ active: layout.dockHint === 'bottom' }"><span>底部</span></div>
+    </div>
+
+    <div v-if="hiddenPanels.length" class="reveal-bar">
+      <button
+        v-for="id in hiddenPanels"
+        :key="id"
+        type="button"
+        class="reveal"
+        :title="`显示${layout.meta[id].title}`"
+        @click="layout.show(id)"
+      >
+        {{ layout.meta[id].short }}
+      </button>
+    </div>
+
     <StatusBar />
     <ShareDialog v-if="workspace.shareOpen" />
     <ExportMenu v-if="workspace.exportOpen" />
@@ -303,6 +365,7 @@ onUnmounted(() => {
 
 <style scoped>
 .workspace {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
@@ -313,34 +376,114 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--toolbar-w) var(--left-panel-w) 1fr var(--right-panel-w);
   gap: 0;
+  position: relative;
 }
-.workspace.preview .main {
-  grid-template-columns: 1fr;
-}
-.left,
-.right {
+.area-toolbar { grid-area: toolbar; min-height: 0; }
+.area-top { grid-area: top; }
+.area-left { grid-area: left; }
+.area-view { grid-area: view; }
+.area-right { grid-area: right; }
+.area-bottom { grid-area: bottom; }
+.slot {
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
   display: flex;
-  flex-direction: column;
   gap: 8px;
   padding: 8px;
   background: var(--bg-0);
 }
-.left {
-  border-right: 1px solid var(--border);
+.left-slot,
+.right-slot {
+  flex-direction: column;
 }
-.right {
-  border-left: 1px solid var(--border);
+.top-slot,
+.bottom-slot {
+  flex-direction: row;
 }
+.left-slot { border-right: 1px solid var(--border); }
+.right-slot { border-left: 1px solid var(--border); }
+.top-slot { border-bottom: 1px solid var(--border); }
+.bottom-slot { border-top: 1px solid var(--border); }
 .viewport {
   min-width: 0;
   min-height: 0;
   position: relative;
   overflow: hidden;
   background: var(--bg-1);
+}
+.reveal-bar {
+  position: absolute;
+  top: calc(var(--header-h) + 10px);
+  right: 10px;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+.dock-zones {
+  position: fixed;
+  inset: var(--header-h) 0 var(--statusbar-h);
+  z-index: 45;
+  pointer-events: none;
+}
+.dock-zone {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px dashed rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.06);
+  color: rgba(56, 189, 248, 0.55);
+  font-size: 12px;
+  opacity: 0.3;
+  transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.dock-zone.left {
+  top: 12%;
+  bottom: 12%;
+  left: calc(var(--toolbar-w) + 6px);
+  width: 96px;
+}
+.dock-zone.right {
+  top: 12%;
+  bottom: 12%;
+  right: 6px;
+  width: 96px;
+}
+.dock-zone.top {
+  top: 6px;
+  left: calc(var(--toolbar-w) + 12%);
+  right: 12%;
+  height: 72px;
+}
+.dock-zone.bottom {
+  bottom: 6px;
+  left: calc(var(--toolbar-w) + 12%);
+  right: 12%;
+  height: 72px;
+}
+.dock-zone.active {
+  opacity: 1;
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.75);
+  color: var(--primary);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+}
+.reveal {
+  pointer-events: auto;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--primary);
+  background: rgba(7, 11, 20, 0.88);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+}
+.reveal:hover {
+  background: rgba(56, 189, 248, 0.16);
 }
 .hotkey-trap {
   position: absolute;

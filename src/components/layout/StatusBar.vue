@@ -33,7 +33,7 @@ const statusText = computed(() => {
     <span class="right">{{
       workspace.isPreview
         ? '点击设备触发事件'
-        : 'Shift+拖 gizmo 复制 · Ctrl+拖移动吸附 · W/E/R 变换'
+        : '拖模块到上/下/左/右边缘停靠 · Shift+拖复制 · Ctrl+拖吸附'
     }}</span>
   </footer>
 </template>
