@@ -27,6 +27,12 @@ import {
   createPrimitiveObject,
   stampNodeId,
 } from './objectFactory'
+import {
+  createTextGeometry,
+  primitiveGeometrySignature,
+  resolvePrimitiveProps,
+} from './primitiveGeometry'
+import { loadTypeface } from './fonts'
 
 const VignetteShader = {
   uniforms: {
@@ -1256,6 +1262,9 @@ export class ThreeEngine {
       this.updateTypedProps(node, obj)
 
       if (node.type === 'model' && node.assetId) this.ensureImportedModel(node, obj as THREE.Group)
+      if (node.type === 'primitive' && resolvePrimitiveProps(node).kind === 'text3d') {
+        void this.ensureText3d(node, obj)
+      }
     }
 
     for (const node of Object.values(nodes)) {
@@ -1289,7 +1298,11 @@ export class ThreeEngine {
 
   private needsRebuild(node: SceneNode, obj: THREE.Object3D) {
     if (node.type === 'light' && obj.userData.lightKind !== node.light?.kind) return true
-    if (node.type === 'primitive' && obj.userData.primitive !== (node.primitive ?? 'cube')) return true
+    if (node.type === 'primitive') {
+      const props = resolvePrimitiveProps(node)
+      if (obj.userData.primitive !== props.kind) return true
+      if (obj.userData.primitiveSig !== primitiveGeometrySignature(props)) return true
+    }
     if (node.type === 'model' && node.libraryId && obj.userData.libraryId !== node.libraryId) return true
     return false
   }
@@ -1331,7 +1344,9 @@ export class ThreeEngine {
     else if (node.type === 'group') obj = createGroupObject(node)
     else if (node.type === 'primitive') {
       obj = createPrimitiveObject(node)
-      obj.userData.primitive = node.primitive ?? 'cube'
+      const props = resolvePrimitiveProps(node)
+      obj.userData.primitive = props.kind
+      obj.userData.primitiveSig = primitiveGeometrySignature(props)
     } else if (node.libraryId) {
       obj = createEquipmentObject(node)
       obj.userData.libraryId = node.libraryId
@@ -1339,8 +1354,40 @@ export class ThreeEngine {
       obj = createPlaceholderModel(node)
     }
     stampNodeId(obj, node.id)
-    if (node.type === 'primitive' || node.type === 'model') attachLod(obj)
+    const primKind = node.type === 'primitive' ? resolvePrimitiveProps(node).kind : null
+    const skipLod = primKind === 'empty' || primKind === 'text3d' || primKind === 'line'
+    if ((node.type === 'primitive' && !skipLod) || node.type === 'model') attachLod(obj)
     return obj
+  }
+
+  private async ensureText3d(node: SceneNode, obj: THREE.Object3D) {
+    const props = resolvePrimitiveProps(node)
+    if (props.kind !== 'text3d') return
+    const sig = primitiveGeometrySignature(props)
+    if (obj.userData.textLoaded === sig) return
+    const loadKey = `text3d:${node.id}`
+    if (this.loadingIds.has(loadKey)) return
+    this.loadingIds.add(loadKey)
+    try {
+      const font = await loadTypeface(props.fontFile)
+      if (this.disposed || !this.meshMap.has(node.id)) return
+      const current = this.meshMap.get(node.id)
+      if (!current || current !== obj) return
+      const mesh = current as THREE.Mesh
+      if (!mesh.isMesh) return
+      const next = createTextGeometry(props, font)
+      const prev = mesh.geometry
+      mesh.geometry = next
+      prev?.dispose()
+      mesh.userData.awaitingFont = false
+      current.userData.textLoaded = sig
+      current.userData.primitiveSig = sig
+      this.applyMeshShading()
+    } catch (err) {
+      console.warn('3D文字字体加载失败', err)
+    } finally {
+      this.loadingIds.delete(loadKey)
+    }
   }
 
   private async ensureImportedModel(node: SceneNode, group: THREE.Group) {

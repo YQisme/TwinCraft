@@ -13,6 +13,7 @@ import { handlePointer } from '@/runtime/twinRuntime'
 import ViewportToolbar from '@/components/editor/ViewportToolbar.vue'
 import ViewModeSelector from '@/components/editor/ViewModeSelector.vue'
 import ShadingModeSelector from '@/components/editor/ShadingModeSelector.vue'
+import { PRIMITIVE_KINDS } from '@/data/catalog'
 import type { LightKind, PrimitiveKind } from '@/types'
 
 const container = ref<HTMLElement | null>(null)
@@ -123,7 +124,7 @@ function isLightKind(value: string): value is LightKind {
 }
 
 function isPrimitiveKind(value: string): value is PrimitiveKind {
-  return value === 'cube' || value === 'sphere' || value === 'cylinder' || value === 'plane' || value === 'cone'
+  return (PRIMITIVE_KINDS as string[]).includes(value)
 }
 
 function lightDropHeight(kind: LightKind) {

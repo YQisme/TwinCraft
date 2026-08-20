@@ -8,6 +8,7 @@ import type {
   LightProps,
   MaterialProps,
   PrimitiveKind,
+  PrimitiveProps,
   ProjectFile,
   SceneNode,
   SceneNodeType,
@@ -18,6 +19,7 @@ import type {
   LegacyNodeType,
 } from '@/types'
 import { useHistoryStore } from './history'
+import { defaultPrimitiveProps, flattenPoints, mergePrimitiveProps } from '@/engines/primitiveGeometry'
 
 function hist() {
   return useHistoryStore()
@@ -80,11 +82,33 @@ export function defaultSceneSettings(): SceneSettings {
 }
 
 const PRIMITIVE_PREFIX: Record<PrimitiveKind, string> = {
-  cube: 'Cube',
-  sphere: 'Sphere',
-  cylinder: 'Cylinder',
-  plane: 'Plane',
-  cone: 'Cone',
+  empty: '空节点',
+  plane: '平面',
+  cube: '立方体',
+  sphere: '球',
+  cylinder: '圆柱',
+  cone: '圆锥',
+  disc: '圆盘',
+  torus: '圆环',
+  terrain: '地形',
+  text3d: '3DText',
+  torusKnot: '环形结',
+  line: '线条',
+}
+
+const PRIMITIVE_COLOR: Record<PrimitiveKind, string> = {
+  empty: '#38bdf8',
+  plane: '#94a3b8',
+  cube: '#38bdf8',
+  sphere: '#34d399',
+  cylinder: '#fbbf24',
+  cone: '#fb7185',
+  disc: '#67e8f9',
+  torus: '#a78bfa',
+  terrain: '#4ade80',
+  text3d: '#f472b6',
+  torusKnot: '#c084fc',
+  line: '#22d3ee',
 }
 
 const LIGHT_PREFIX: Record<LightKind, string> = {
@@ -106,11 +130,40 @@ const LIBRARY_COLOR: Record<string, string> = {
 function migrateNode(raw: Omit<SceneNode, 'type'> & { type: LegacyNodeType }): SceneNode {
   const type: SceneNodeType =
     raw.type === 'mesh' ? (raw.sourceFile || raw.assetId ? 'model' : 'primitive') : raw.type
+  const primitiveKind =
+    raw.primitiveProps?.kind ?? raw.primitive ?? (type === 'primitive' ? 'cube' : undefined)
+
+  let scale = raw.scale ?? vec3(1, 1, 1)
+  let primitiveProps = raw.primitiveProps
+
+  if (type === 'primitive' && primitiveKind && primitiveKind !== 'empty') {
+    if (!raw.primitiveProps) {
+      const props = defaultPrimitiveProps(primitiveKind)
+      // 旧版平面用 scale 表达尺寸，几何本身是 1×1
+      if (primitiveKind === 'plane') {
+        props.length = Math.abs(scale.x || 1)
+        props.width = Math.abs(scale.z || 1)
+        scale = vec3(1, 1, 1)
+      }
+      primitiveProps = props
+    } else {
+      primitiveProps = mergePrimitiveProps(primitiveKind, raw.primitiveProps)
+    }
+  } else if (type === 'primitive' && primitiveKind === 'empty') {
+    primitiveProps = mergePrimitiveProps('empty', raw.primitiveProps)
+  }
+
   return {
     ...raw,
     type,
-    primitive: raw.primitive ?? (type === 'primitive' ? 'cube' : undefined),
-    material: raw.material ?? (type === 'primitive' || type === 'model' ? defaultMaterial() : undefined),
+    scale,
+    primitive: primitiveKind,
+    primitiveProps,
+    material:
+      raw.material ??
+      ((type === 'primitive' && primitiveKind !== 'empty') || type === 'model'
+        ? defaultMaterial()
+        : undefined),
     light: raw.light
       ? {
           ...defaultLight(raw.light.kind ?? 'point'),
@@ -254,6 +307,12 @@ export const useSceneStore = defineStore('scene', () => {
       parentId: partial.parentId ?? null,
       children: partial.children ?? [],
       primitive: partial.primitive,
+      primitiveProps: partial.primitiveProps
+        ? {
+            ...partial.primitiveProps,
+            points: flattenPoints(partial.primitiveProps.points ?? []),
+          }
+        : undefined,
       libraryId: partial.libraryId,
       assetId: partial.assetId,
       sourceFile: partial.sourceFile,
@@ -441,6 +500,9 @@ export const useSceneStore = defineStore('scene', () => {
           material: source.material ? { ...source.material } : undefined,
           light: source.light ? { ...source.light } : undefined,
           camera: source.camera ? { ...source.camera } : undefined,
+          primitiveProps: source.primitiveProps
+            ? { ...source.primitiveProps, points: flattenPoints(source.primitiveProps.points ?? []) }
+            : undefined,
         })
         for (const childId of source.children) {
           const child = nodes.value[childId]
@@ -473,6 +535,9 @@ export const useSceneStore = defineStore('scene', () => {
       material: src.material ? { ...src.material } : undefined,
       light: src.light ? { ...src.light } : undefined,
       camera: src.camera ? { ...src.camera } : undefined,
+      primitiveProps: src.primitiveProps
+        ? { ...src.primitiveProps, points: flattenPoints(src.primitiveProps.points ?? []) }
+        : undefined,
     })
   }
 
@@ -489,6 +554,18 @@ export const useSceneStore = defineStore('scene', () => {
     if (!node?.light) return
     hist().capture(`light:${id}`)
     node.light = { ...node.light, ...patch }
+    markDirty()
+  }
+
+  function updatePrimitive(id: string, patch: Partial<PrimitiveProps>) {
+    const node = nodes.value[id]
+    if (!node || node.type !== 'primitive') return
+    hist().capture(`primitive:${id}`)
+    const kind = patch.kind ?? node.primitiveProps?.kind ?? node.primitive ?? 'cube'
+    const merged = mergePrimitiveProps(kind, { ...node.primitiveProps, ...patch, kind })
+    if (patch.points) merged.points = flattenPoints(patch.points)
+    node.primitive = kind
+    node.primitiveProps = merged
     markDirty()
   }
 
@@ -513,20 +590,32 @@ export const useSceneStore = defineStore('scene', () => {
   }
 
   function addPrimitive(kind: PrimitiveKind, position?: Vec3) {
-    const colors: Record<PrimitiveKind, string> = {
-      cube: '#38bdf8',
-      sphere: '#34d399',
-      cylinder: '#fbbf24',
-      plane: '#94a3b8',
-      cone: '#fb7185',
+    if (kind === 'empty') {
+      return addNode({
+        name: nextName(PRIMITIVE_PREFIX.empty),
+        type: 'group',
+        position: position ?? vec3(0, 0, 0),
+      })
     }
+
+    const props = defaultPrimitiveProps(kind)
+    const y =
+      kind === 'plane' || kind === 'disc' || kind === 'terrain'
+        ? 0
+        : kind === 'line'
+          ? 0.2
+          : kind === 'text3d'
+            ? 0.3
+            : props.height / 2 || props.diameter / 2 || 0.5
+
     return addNode({
       name: nextName(PRIMITIVE_PREFIX[kind]),
       type: 'primitive',
       primitive: kind,
-      position: position ?? vec3(0, kind === 'plane' ? 0 : 0.5, 0),
-      scale: kind === 'plane' ? vec3(4, 1, 4) : vec3(1, 1, 1),
-      material: defaultMaterial(colors[kind]),
+      primitiveProps: props,
+      position: position ?? vec3(0, y, 0),
+      scale: vec3(1, 1, 1),
+      material: defaultMaterial(PRIMITIVE_COLOR[kind]),
     })
   }
 
@@ -742,6 +831,7 @@ export const useSceneStore = defineStore('scene', () => {
     pasteClipboard,
     updateMaterial,
     updateLight,
+    updatePrimitive,
     updateCamera,
     updateSettings,
     setActiveCamera,

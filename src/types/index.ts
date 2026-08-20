@@ -15,7 +15,22 @@ export type SceneNodeType = 'group' | 'primitive' | 'model' | 'light' | 'camera'
 /** 兼容旧快照里的 mesh 类型 */
 export type LegacyNodeType = SceneNodeType | 'mesh'
 
-export type PrimitiveKind = 'cube' | 'sphere' | 'cylinder' | 'plane' | 'cone'
+export type PrimitiveKind =
+  | 'empty'
+  | 'plane'
+  | 'cube'
+  | 'sphere'
+  | 'cylinder'
+  | 'cone'
+  | 'disc'
+  | 'torus'
+  | 'terrain'
+  | 'text3d'
+  | 'torusKnot'
+  | 'line'
+
+/** 立方体 / 球体 / 圆柱的尺寸定义模式 */
+export type PrimitiveSizeMode = 'uniform' | 'separate'
 
 export type LightKind = 'directional' | 'point' | 'spot' | 'hemisphere'
 
@@ -84,6 +99,63 @@ export interface CameraProps {
   far: number
 }
 
+/** 几何体自定义参数（按 kind 选用字段） */
+export interface PrimitiveProps {
+  kind: PrimitiveKind
+  /** size 切换：uniform=统一尺寸，separate=分轴/分端面 */
+  sizeMode: PrimitiveSizeMode
+  /** 平面长度 / 立方体长度（米） */
+  length: number
+  /** 平面宽度 / 立方体宽度（米） */
+  width: number
+  /** 立方体 / 圆柱 / 圆锥高度（米） */
+  height: number
+  /** 立方体体积模式（立方米） */
+  volume: number
+  /** 统一直径（米） */
+  diameter: number
+  diameterX: number
+  diameterY: number
+  diameterZ: number
+  /** 圆盘 / 环形结半径（米） */
+  radius: number
+  /** 圆环 / 管道厚度（米） */
+  thickness: number
+  topDiameter: number
+  bottomDiameter: number
+  /** 细分（面数） */
+  segments: number
+  /** 径向精度 */
+  precision: number
+  /** 圆环 / 环形结管道分段 */
+  tubularSegments: number
+  /** 球体 / 圆盘弧度（弧度，最大 2π） */
+  phiLength: number
+  /** 球体切割点（theta 长度，弧度） */
+  thetaLength: number
+  /** 圆柱两端开口（面切分） */
+  openEnded: boolean
+  /** 环形结绕组 */
+  p: number
+  q: number
+  /** 3D 文字 */
+  text: string
+  depth: number
+  fontSize: number
+  /** 差值：文字轮廓微调 */
+  bevelSize: number
+  /** 提取范围：文字挤出微调 */
+  bevelThickness: number
+  fontFile: string
+  /** 地形起伏强度 */
+  heightScale: number
+  /** 线条管道半径 */
+  lineRadius: number
+  lineClosed: boolean
+  /** 线条控制点 */
+  points: Vec3[]
+}
+
 export interface SceneSettings {
   name: string
   ambientColor: string
@@ -119,6 +191,8 @@ export interface SceneNode {
   parentId: string | null
   children: string[]
   primitive?: PrimitiveKind
+  /** 几何体参数；与 primitive 同步 kind */
+  primitiveProps?: PrimitiveProps
   libraryId?: string
   assetId?: string
   sourceFile?: string

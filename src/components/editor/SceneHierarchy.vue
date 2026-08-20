@@ -5,6 +5,7 @@ import { useTwinStore } from '@/stores/twin'
 import { nodeIcon } from '@/utils/icons'
 import type { SceneNode } from '@/types'
 import LightKindIcon from '@/components/library/LightKindIcon.vue'
+import PrimitiveKindIcon from '@/components/library/PrimitiveKindIcon.vue'
 
 const scene = useSceneStore()
 const twin = useTwinStore()
@@ -154,6 +155,7 @@ function remove(id: string) {
       >
         <span class="icon">
           <LightKindIcon v-if="n.type === 'light'" :kind="n.light?.kind" />
+          <PrimitiveKindIcon v-else-if="n.type === 'primitive'" :kind="n.primitive" />
           <template v-else>{{ nodeIcon(n) }}</template>
         </span>
         <input

@@ -1,5 +1,10 @@
 import * as THREE from 'three'
-import type { LightKind, LightProps, MaterialProps, PrimitiveKind, SceneNode } from '@/types'
+import type { LightKind, LightProps, MaterialProps, SceneNode } from '@/types'
+import {
+  createEmptyHelperObject,
+  createPrimitiveGeometryFromProps,
+  resolvePrimitiveProps,
+} from '@/engines/primitiveGeometry'
 
 /** 编辑器强度是观感档位。Three r155+ 点光/聚光按 candela 衰减，直接填 1~2 几乎无效果。 */
 export function toPhysicalIntensity(kind: LightKind, intensity: number): number {
@@ -94,32 +99,33 @@ function mesh(
   return m
 }
 
-export function createPrimitiveGeometry(kind: PrimitiveKind): THREE.BufferGeometry {
-  switch (kind) {
-    case 'sphere':
-      return new THREE.SphereGeometry(0.6, 32, 24)
-    case 'cylinder':
-      return new THREE.CylinderGeometry(0.45, 0.45, 1.2, 24)
-    case 'plane':
-      return new THREE.PlaneGeometry(1, 1)
-    case 'cone':
-      return new THREE.ConeGeometry(0.5, 1.2, 24)
-    default:
-      return new THREE.BoxGeometry(1, 1, 1)
-  }
-}
-
 export function createPrimitiveObject(node: SceneNode): THREE.Object3D {
-  const geo = createPrimitiveGeometry(node.primitive ?? 'cube')
+  const props = resolvePrimitiveProps(node)
+  if (props.kind === 'empty') {
+    return createEmptyHelperObject(node.id)
+  }
+
+  const geo = createPrimitiveGeometryFromProps(props)
   const mat = makeStandard(node.material)
   const m = new THREE.Mesh(geo, mat)
   m.castShadow = true
   m.receiveShadow = true
-  if (node.primitive === 'plane') {
+  m.userData.tint = true
+
+  if (props.kind === 'plane' || props.kind === 'disc') {
     m.rotation.x = -Math.PI / 2
     m.castShadow = false
   }
+  if (props.kind === 'terrain') {
+    m.castShadow = true
+    m.receiveShadow = true
+  }
+  if (props.kind === 'text3d') {
+    m.userData.awaitingFont = true
+  }
+
   m.userData.nodeId = node.id
+  m.userData.primitive = props.kind
   return m
 }
 

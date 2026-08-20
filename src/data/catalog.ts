@@ -17,12 +17,94 @@ export const MODEL_LIBRARY: LibraryModel[] = [
   { id: 'cctv', name: '摄像头', category: '设备', color: '#fb7185', desc: '监控摄像机' },
 ]
 
-export const PRIMITIVES: Array<{ kind: PrimitiveKind; name: string; desc: string }> = [
-  { kind: 'cube', name: '立方体', desc: 'Cube' },
-  { kind: 'sphere', name: '球体', desc: 'Sphere' },
-  { kind: 'cylinder', name: '圆柱', desc: 'Cylinder' },
-  { kind: 'plane', name: '平面', desc: 'Plane' },
-  { kind: 'cone', name: '圆锥', desc: 'Cone' },
+export const PRIMITIVE_KINDS: PrimitiveKind[] = [
+  'empty',
+  'plane',
+  'cube',
+  'sphere',
+  'cylinder',
+  'cone',
+  'disc',
+  'torus',
+  'terrain',
+  'text3d',
+  'torusKnot',
+  'line',
+]
+
+export const PRIMITIVES: Array<{ kind: PrimitiveKind; name: string; desc: string; tip: string }> = [
+  {
+    kind: 'empty',
+    name: '空节点',
+    desc: '层级父物体',
+    tip: '仅支持变换的空物体，常用作模型层级中的父节点，本身不渲染实体网格。',
+  },
+  {
+    kind: 'plane',
+    name: '平面',
+    desc: '三维平面',
+    tip: '可调长度、宽度与细分的平面，适合做地面、墙面或贴图载体。',
+  },
+  {
+    kind: 'cube',
+    name: '立方体',
+    desc: '长方体 / 正方体',
+    tip: '支持体积模式或长宽高模式定义尺寸的三维立方体。',
+  },
+  {
+    kind: 'sphere',
+    name: '球',
+    desc: '球体 / 椭球',
+    tip: '支持统一直径或 XYZ 分向直径，以及精度、弧度、切割等测试参数。',
+  },
+  {
+    kind: 'cylinder',
+    name: '圆柱',
+    desc: '圆柱 / 圆台',
+    tip: '可设上下直径、高度与精度；上下直径不同时形成圆台。',
+  },
+  {
+    kind: 'cone',
+    name: '圆锥',
+    desc: '圆锥体',
+    tip: '上部直径为 0 的圆柱变化而来，参数与圆柱类似。',
+  },
+  {
+    kind: 'disc',
+    name: '圆盘',
+    desc: '圆形平面',
+    tip: '可调半径、精度与弧度的圆形平面。',
+  },
+  {
+    kind: 'torus',
+    name: '圆环',
+    desc: '甜甜圈',
+    tip: '由直径与厚度定义的三维圆环，类似甜甜圈。',
+  },
+  {
+    kind: 'terrain',
+    name: '地形',
+    desc: '深度图地形',
+    tip: '通过程序化高度场生成起伏地形，可调节范围、细分与起伏强度。',
+  },
+  {
+    kind: 'text3d',
+    name: '3DText',
+    desc: '三维文字',
+    tip: '可自定义文字内容、字体、厚度与体积的三维文字模型。',
+  },
+  {
+    kind: 'torusKnot',
+    name: '环形结',
+    desc: 'TorusKnot',
+    tip: '可调半径、厚度、绕组数 p/q 与精度的三维环形结。',
+  },
+  {
+    kind: 'line',
+    name: '线条',
+    desc: '路径 / 管道',
+    tip: '由控制点生成的虚拟路径或管道效果，可调管道半径与是否闭合。',
+  },
 ]
 
 export const LIGHT_PRESETS: Array<{ kind: LightKind; name: string; desc: string; tip: string }> = [
@@ -192,3 +274,9 @@ export const PHASE2_TOOL_COPY: Record<string, { title: string; summary: string }
     summary: '视频平面（监控屏）与环境音频，可填 URL 或使用程序化画面。',
   },
 }
+
+export const TEXT3D_FONTS: Array<{ id: string; name: string; file: string }> = [
+  { id: 'helvetiker', name: 'Helvetiker', file: '/fonts/helvetiker_regular.typeface.json' },
+  { id: 'helvetiker_bold', name: 'Helvetiker Bold', file: '/fonts/helvetiker_bold.typeface.json' },
+  { id: 'optimer', name: 'Optimer', file: '/fonts/optimer_regular.typeface.json' },
+]

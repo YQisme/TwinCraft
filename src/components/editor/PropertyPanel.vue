@@ -5,8 +5,10 @@ import { useSceneStore } from '@/stores/scene'
 import { useTwinStore } from '@/stores/twin'
 import { getViewer } from '@/engines/viewerBridge'
 import { formatBytes } from '@/services/lightweight'
+import { TEXT3D_FONTS } from '@/data/catalog'
+import { resolvePrimitiveProps } from '@/engines/primitiveGeometry'
 import ScrubNumberInput from '@/components/ui/ScrubNumberInput.vue'
-import type { SkyboxPreset } from '@/types'
+import type { PrimitiveProps, SkyboxPreset } from '@/types'
 
 const scene = useSceneStore()
 const twin = useTwinStore()
@@ -33,6 +35,12 @@ const title = computed(() => {
   return map[selectedNode.value.type] ?? '对象属性'
 })
 
+const prim = computed(() => {
+  const node = selectedNode.value
+  if (!node || node.type !== 'primitive') return null
+  return resolvePrimitiveProps(node)
+})
+
 function updateName(e: Event) {
   if (!selectedNode.value) return
   scene.renameNode(selectedNode.value.id, (e.target as HTMLInputElement).value)
@@ -47,6 +55,56 @@ function updateAxis(kind: 'position' | 'rotation' | 'scale', axis: 'x' | 'y' | '
 
 function num(e: Event) {
   return Number((e.target as HTMLInputElement).value)
+}
+
+function patchPrim(patch: Partial<PrimitiveProps>) {
+  if (!selectedNode.value) return
+  scene.updatePrimitive(selectedNode.value.id, patch)
+}
+
+function setSizeMode(mode: 'uniform' | 'separate') {
+  if (!prim.value || !selectedNode.value) return
+  const patch: Partial<PrimitiveProps> = { sizeMode: mode }
+  if (prim.value.kind === 'cube' && mode === 'separate') {
+    const side = Math.cbrt(Math.max(0.001, prim.value.volume))
+    patch.length = side
+    patch.width = side
+    patch.height = side
+  }
+  if (prim.value.kind === 'cube' && mode === 'uniform') {
+    patch.volume = Math.max(0.001, prim.value.length * prim.value.width * prim.value.height)
+  }
+  if (prim.value.kind === 'sphere' && mode === 'separate') {
+    patch.diameterX = prim.value.diameter
+    patch.diameterY = prim.value.diameter
+    patch.diameterZ = prim.value.diameter
+  }
+  if (prim.value.kind === 'cylinder' && mode === 'separate') {
+    patch.topDiameter = prim.value.diameter
+    patch.bottomDiameter = prim.value.diameter
+  }
+  patchPrim(patch)
+}
+
+function updateLinePoint(index: number, axis: 'x' | 'y' | 'z', value: number) {
+  if (!prim.value) return
+  const points = prim.value.points.map((p) => ({ ...p }))
+  if (!points[index]) return
+  points[index] = { ...points[index], [axis]: value }
+  patchPrim({ points })
+}
+
+function addLinePoint() {
+  if (!prim.value) return
+  const last = prim.value.points[prim.value.points.length - 1] ?? { x: 0, y: 0, z: 0 }
+  patchPrim({
+    points: [...prim.value.points, { x: last.x + 0.8, y: last.y, z: last.z + 0.4 }],
+  })
+}
+
+function removeLinePoint(index: number) {
+  if (!prim.value || prim.value.points.length <= 2) return
+  patchPrim({ points: prim.value.points.filter((_, i) => i !== index) })
 }
 
 const bindHint = '{{Temperature}}'
@@ -208,6 +266,267 @@ const bindHint = '{{Temperature}}'
           <ScrubNumberInput axis="Z" :model-value="selectedNode.scale.z" :step="0.1" :min="0.01" :disabled="selectedNode.locked" @update:model-value="updateAxis('scale', 'z', $event)" />
         </div>
       </div>
+
+      <template v-if="prim">
+        <div class="section">几何参数</div>
+
+        <template v-if="prim.kind === 'plane'">
+          <div class="field">
+            <label>长度 (m)</label>
+            <ScrubNumberInput :model-value="prim.length" :step="0.1" :min="0.01" @update:model-value="patchPrim({ length: $event })" />
+          </div>
+          <div class="field">
+            <label>宽度 (m)</label>
+            <ScrubNumberInput :model-value="prim.width" :step="0.1" :min="0.01" @update:model-value="patchPrim({ width: $event })" />
+          </div>
+          <div class="field">
+            <label>细分</label>
+            <ScrubNumberInput :model-value="prim.segments" :step="1" :min="1" :max="128" :precision="0" @update:model-value="patchPrim({ segments: $event })" />
+          </div>
+        </template>
+
+        <template v-else-if="prim.kind === 'cube'">
+          <div class="field">
+            <label>size 切换</label>
+            <div class="seg">
+              <button class="btn btn-ghost btn-sm" :class="{ active: prim.sizeMode === 'uniform' }" @click="setSizeMode('uniform')">体积</button>
+              <button class="btn btn-ghost btn-sm" :class="{ active: prim.sizeMode === 'separate' }" @click="setSizeMode('separate')">长宽高</button>
+            </div>
+          </div>
+          <div v-if="prim.sizeMode === 'uniform'" class="field">
+            <label>体积 (m³)</label>
+            <ScrubNumberInput :model-value="prim.volume" :step="0.1" :min="0.001" @update:model-value="patchPrim({ volume: $event })" />
+          </div>
+          <template v-else>
+            <div class="field">
+              <label>长度 (m)</label>
+              <ScrubNumberInput :model-value="prim.length" :step="0.1" :min="0.01" @update:model-value="patchPrim({ length: $event })" />
+            </div>
+            <div class="field">
+              <label>宽度 (m)</label>
+              <ScrubNumberInput :model-value="prim.width" :step="0.1" :min="0.01" @update:model-value="patchPrim({ width: $event })" />
+            </div>
+            <div class="field">
+              <label>高度 (m)</label>
+              <ScrubNumberInput :model-value="prim.height" :step="0.1" :min="0.01" @update:model-value="patchPrim({ height: $event })" />
+            </div>
+          </template>
+        </template>
+
+        <template v-else-if="prim.kind === 'sphere'">
+          <div class="field">
+            <label>精度</label>
+            <ScrubNumberInput :model-value="prim.precision" :step="1" :min="4" :max="128" :precision="0" @update:model-value="patchPrim({ precision: $event })" />
+          </div>
+          <div class="field">
+            <label>size 切换</label>
+            <div class="seg">
+              <button class="btn btn-ghost btn-sm" :class="{ active: prim.sizeMode === 'uniform' }" @click="setSizeMode('uniform')">直径</button>
+              <button class="btn btn-ghost btn-sm" :class="{ active: prim.sizeMode === 'separate' }" @click="setSizeMode('separate')">分向</button>
+            </div>
+          </div>
+          <div v-if="prim.sizeMode === 'uniform'" class="field">
+            <label>直径 (m)</label>
+            <ScrubNumberInput :model-value="prim.diameter" :step="0.1" :min="0.01" @update:model-value="patchPrim({ diameter: $event })" />
+          </div>
+          <template v-else>
+            <div class="field">
+              <label>X 方向直径 (m)</label>
+              <ScrubNumberInput :model-value="prim.diameterX" :step="0.1" :min="0.01" @update:model-value="patchPrim({ diameterX: $event })" />
+            </div>
+            <div class="field">
+              <label>Y 方向直径 (m)</label>
+              <ScrubNumberInput :model-value="prim.diameterY" :step="0.1" :min="0.01" @update:model-value="patchPrim({ diameterY: $event })" />
+            </div>
+            <div class="field">
+              <label>Z 方向直径 (m)</label>
+              <ScrubNumberInput :model-value="prim.diameterZ" :step="0.1" :min="0.01" @update:model-value="patchPrim({ diameterZ: $event })" />
+            </div>
+          </template>
+          <div class="field">
+            <label>弧度</label>
+            <ScrubNumberInput :model-value="prim.phiLength" :step="0.05" :min="0.05" :max="6.2832" @update:model-value="patchPrim({ phiLength: $event })" />
+          </div>
+          <div class="field">
+            <label>切割点</label>
+            <ScrubNumberInput :model-value="prim.thetaLength" :step="0.05" :min="0.05" :max="3.1416" @update:model-value="patchPrim({ thetaLength: $event })" />
+          </div>
+        </template>
+
+        <template v-else-if="prim.kind === 'cylinder' || prim.kind === 'cone'">
+          <div v-if="prim.kind === 'cylinder'" class="field">
+            <label>size 切换</label>
+            <div class="seg">
+              <button class="btn btn-ghost btn-sm" :class="{ active: prim.sizeMode === 'uniform' }" @click="setSizeMode('uniform')">直径</button>
+              <button class="btn btn-ghost btn-sm" :class="{ active: prim.sizeMode === 'separate' }" @click="setSizeMode('separate')">上下径</button>
+            </div>
+          </div>
+          <div v-if="prim.kind === 'cylinder' && prim.sizeMode === 'uniform'" class="field">
+            <label>直径 (m)</label>
+            <ScrubNumberInput :model-value="prim.diameter" :step="0.1" :min="0.01" @update:model-value="patchPrim({ diameter: $event })" />
+          </div>
+          <template v-if="prim.kind === 'cylinder' && prim.sizeMode === 'separate'">
+            <div class="field">
+              <label>上部直径 (m)</label>
+              <ScrubNumberInput :model-value="prim.topDiameter" :step="0.1" :min="0" @update:model-value="patchPrim({ topDiameter: $event })" />
+            </div>
+            <div class="field">
+              <label>下部直径 (m)</label>
+              <ScrubNumberInput :model-value="prim.bottomDiameter" :step="0.1" :min="0" @update:model-value="patchPrim({ bottomDiameter: $event })" />
+            </div>
+          </template>
+          <div v-if="prim.kind === 'cone'" class="field">
+            <label>下部直径 (m)</label>
+            <ScrubNumberInput :model-value="prim.bottomDiameter || prim.diameter" :step="0.1" :min="0.01" @update:model-value="patchPrim({ bottomDiameter: $event, diameter: $event })" />
+          </div>
+          <div class="field">
+            <label>高度 (m)</label>
+            <ScrubNumberInput :model-value="prim.height" :step="0.1" :min="0.01" @update:model-value="patchPrim({ height: $event })" />
+          </div>
+          <div class="field">
+            <label>精度</label>
+            <ScrubNumberInput :model-value="prim.precision" :step="1" :min="3" :max="128" :precision="0" @update:model-value="patchPrim({ precision: $event })" />
+          </div>
+          <div class="field">
+            <label>细分</label>
+            <ScrubNumberInput :model-value="prim.segments" :step="1" :min="1" :max="64" :precision="0" @update:model-value="patchPrim({ segments: $event })" />
+          </div>
+          <label class="check">
+            <input type="checkbox" :checked="prim.openEnded" @change="patchPrim({ openEnded: !prim.openEnded })" />
+            开启面切分
+          </label>
+        </template>
+
+        <template v-else-if="prim.kind === 'disc'">
+          <div class="field">
+            <label>半径 (m)</label>
+            <ScrubNumberInput :model-value="prim.radius" :step="0.1" :min="0.01" @update:model-value="patchPrim({ radius: $event })" />
+          </div>
+          <div class="field">
+            <label>精度</label>
+            <ScrubNumberInput :model-value="prim.precision" :step="1" :min="3" :max="128" :precision="0" @update:model-value="patchPrim({ precision: $event })" />
+          </div>
+          <div class="field">
+            <label>弧度</label>
+            <ScrubNumberInput :model-value="prim.phiLength" :step="0.05" :min="0.05" :max="6.2832" @update:model-value="patchPrim({ phiLength: $event })" />
+          </div>
+        </template>
+
+        <template v-else-if="prim.kind === 'torus'">
+          <div class="field">
+            <label>直径 (m)</label>
+            <ScrubNumberInput :model-value="prim.diameter" :step="0.1" :min="0.05" @update:model-value="patchPrim({ diameter: $event })" />
+          </div>
+          <div class="field">
+            <label>厚度 (m)</label>
+            <ScrubNumberInput :model-value="prim.thickness" :step="0.05" :min="0.01" @update:model-value="patchPrim({ thickness: $event })" />
+          </div>
+          <div class="field">
+            <label>精度</label>
+            <ScrubNumberInput :model-value="prim.precision" :step="1" :min="3" :max="64" :precision="0" @update:model-value="patchPrim({ precision: $event })" />
+          </div>
+          <div class="field">
+            <label>环向分段</label>
+            <ScrubNumberInput :model-value="prim.tubularSegments" :step="1" :min="8" :max="256" :precision="0" @update:model-value="patchPrim({ tubularSegments: $event })" />
+          </div>
+        </template>
+
+        <template v-else-if="prim.kind === 'terrain'">
+          <div class="field">
+            <label>长度 (m)</label>
+            <ScrubNumberInput :model-value="prim.length" :step="0.5" :min="1" @update:model-value="patchPrim({ length: $event })" />
+          </div>
+          <div class="field">
+            <label>宽度 (m)</label>
+            <ScrubNumberInput :model-value="prim.width" :step="0.5" :min="1" @update:model-value="patchPrim({ width: $event })" />
+          </div>
+          <div class="field">
+            <label>细分</label>
+            <ScrubNumberInput :model-value="prim.segments" :step="1" :min="2" :max="128" :precision="0" @update:model-value="patchPrim({ segments: $event })" />
+          </div>
+          <div class="field">
+            <label>起伏强度</label>
+            <ScrubNumberInput :model-value="prim.heightScale" :step="0.1" :min="0" @update:model-value="patchPrim({ heightScale: $event })" />
+          </div>
+        </template>
+
+        <template v-else-if="prim.kind === 'text3d'">
+          <div class="field">
+            <label>文字内容</label>
+            <input :value="prim.text" @change="patchPrim({ text: ($event.target as HTMLInputElement).value })" />
+          </div>
+          <div class="field">
+            <label>字体文件</label>
+            <select :value="prim.fontFile" @change="patchPrim({ fontFile: ($event.target as HTMLSelectElement).value })">
+              <option v-for="f in TEXT3D_FONTS" :key="f.id" :value="f.id">{{ f.name }}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>深度 (m)</label>
+            <ScrubNumberInput :model-value="prim.depth" :step="0.01" :min="0.01" @update:model-value="patchPrim({ depth: $event })" />
+          </div>
+          <div class="field">
+            <label>文字体积 (m)</label>
+            <ScrubNumberInput :model-value="prim.fontSize" :step="0.05" :min="0.05" @update:model-value="patchPrim({ fontSize: $event })" />
+          </div>
+          <div class="field">
+            <label>差值</label>
+            <ScrubNumberInput :model-value="prim.bevelSize" :step="0.005" :min="0" @update:model-value="patchPrim({ bevelSize: $event })" />
+          </div>
+          <div class="field">
+            <label>提取范围</label>
+            <ScrubNumberInput :model-value="prim.bevelThickness" :step="0.005" :min="0" @update:model-value="patchPrim({ bevelThickness: $event })" />
+          </div>
+        </template>
+
+        <template v-else-if="prim.kind === 'torusKnot'">
+          <div class="field">
+            <label>半径 (m)</label>
+            <ScrubNumberInput :model-value="prim.radius" :step="0.05" :min="0.05" @update:model-value="patchPrim({ radius: $event })" />
+          </div>
+          <div class="field">
+            <label>厚度 (m)</label>
+            <ScrubNumberInput :model-value="prim.thickness" :step="0.02" :min="0.01" @update:model-value="patchPrim({ thickness: $event })" />
+          </div>
+          <div class="field">
+            <label>半径精度</label>
+            <ScrubNumberInput :model-value="prim.precision" :step="1" :min="3" :max="32" :precision="0" @update:model-value="patchPrim({ precision: $event })" />
+          </div>
+          <div class="field">
+            <label>厚度精度</label>
+            <ScrubNumberInput :model-value="prim.tubularSegments" :step="1" :min="16" :max="256" :precision="0" @update:model-value="patchPrim({ tubularSegments: $event })" />
+          </div>
+          <div class="field">
+            <label>绕组数 p</label>
+            <ScrubNumberInput :model-value="prim.p" :step="1" :min="1" :max="16" :precision="0" @update:model-value="patchPrim({ p: $event })" />
+          </div>
+          <div class="field">
+            <label>绕组数 q</label>
+            <ScrubNumberInput :model-value="prim.q" :step="1" :min="1" :max="16" :precision="0" @update:model-value="patchPrim({ q: $event })" />
+          </div>
+        </template>
+
+        <template v-else-if="prim.kind === 'line'">
+          <div class="field">
+            <label>管道半径 (m)</label>
+            <ScrubNumberInput :model-value="prim.lineRadius" :step="0.01" :min="0.005" @update:model-value="patchPrim({ lineRadius: $event })" />
+          </div>
+          <label class="check">
+            <input type="checkbox" :checked="prim.lineClosed" @change="patchPrim({ lineClosed: !prim.lineClosed })" />
+            闭合路径
+          </label>
+          <div class="field">
+            <label>控制点</label>
+            <div v-for="(pt, i) in prim.points" :key="i" class="point-row">
+              <ScrubNumberInput axis="X" :model-value="pt.x" :step="0.1" @update:model-value="updateLinePoint(i, 'x', $event)" />
+              <ScrubNumberInput axis="Y" :model-value="pt.y" :step="0.1" @update:model-value="updateLinePoint(i, 'y', $event)" />
+              <ScrubNumberInput axis="Z" :model-value="pt.z" :step="0.1" @update:model-value="updateLinePoint(i, 'z', $event)" />
+              <button class="btn btn-ghost btn-sm" :disabled="prim.points.length <= 2" @click="removeLinePoint(i)">删</button>
+            </div>
+            <button class="btn btn-ghost btn-sm" @click="addLinePoint">添加控制点</button>
+          </div>
+        </template>
+      </template>
 
       <template v-if="selectedNode.material && (selectedNode.type === 'primitive' || selectedNode.libraryId)">
         <div class="section">材质</div>
@@ -377,5 +696,20 @@ const bindHint = '{{Temperature}}'
 }
 .fog {
   padding-left: 8px;
+}
+.seg {
+  display: flex;
+  gap: 6px;
+}
+.seg .active {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.point-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  gap: 6px;
+  margin-bottom: 6px;
+  align-items: center;
 }
 </style>
